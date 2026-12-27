@@ -138,7 +138,7 @@ export function vocabScore(real, realYes, fake, fakeYes) {
 
 // ---------- spaced cards, capped by the exam date ----------
 export const STEPS = [10 / 1440, 1, 2, 4, 7, 11];
-export const startOfDay = t => { const d = new Date(t); d.setHours(4, 0, 0, 0); if (d > t) d.setDate(d.getDate() - 1); return +d; };
+export const startOfDay = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return +d; };
 export function gradeCard(c, g, ts, examDate) {
   const n = { box: 0, reps: 0, lapses: 0, ...c };
   n.reps++; n.last = ts;

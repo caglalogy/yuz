@@ -39,10 +39,14 @@ for (const o of [{}, { booklets: false }, { hours: 2 }, { hours: 6 }, { hours: 1
 });
 if (process.argv.includes('--show')) simulate({ log: console.log });
 
-test('work after midnight belongs to the day that ends at 04:00', () => {
-  const st = E.newState(); let n = 0, t = +new Date('2026-12-28T20:00'); const rec = (kind, data) => E.applyEvent(st, { id: 'g' + ++n, ts: t += 20000, kind, data });
-  rec('profile', { examDate: '2027-01-16', hours: 4, booklets: true }); rec('vocab', { known: .7, no: [] });
-  t = +new Date('2026-12-29T00:10'); C.diag.flat().forEach(q => rec('ans', { item: q.id, skill: q.skill, sec: q.sec, ok: true, conf: 2, ms: 20000, ctx: 'diag', words: 30, choice: 0 }));
-  assert.ok(t < +new Date('2026-12-29T04:00')); const diagLeft = C.diag.map((l, i) => ({ n: i + 1, left: 0, all: l.length })), plan = (today, at) => dayPlan({ st, C, now: +new Date(at), today, diagLeft, verifyLeft: 0, due: 0, errors: 0 }).title;
-  assert.equal(plan('2026-12-28', '2026-12-29T03:00'), 'Seviye testi bitti'); assert.notEqual(plan('2026-12-29', '2026-12-29T10:00'), 'Seviye testi bitti');
+test('a day starts at midnight', () => {
+  assert.equal(E.startOfDay(+new Date('2026-12-29T00:00')), +new Date('2026-12-29T00:00')); assert.equal(E.startOfDay(+new Date('2026-12-28T23:59')), +new Date('2026-12-28T00:00'));
+  const run = from => { // the whole level test in one sitting that starts at the given moment
+    const st = E.newState(); let n = 0, t = +new Date('2026-12-28T10:00'); const rec = (kind, data) => E.applyEvent(st, { id: 'g' + ++n, ts: t += 20000, kind, data });
+    rec('profile', { examDate: '2027-01-16', hours: 4, booklets: true }); rec('vocab', { known: .7, no: [] });
+    t = +new Date(from); C.diag.flat().forEach(q => rec('ans', { item: q.id, skill: q.skill, sec: q.sec, ok: true, conf: 2, ms: 20000, ctx: 'diag', words: 30, choice: 0 }));
+    return today => dayPlan({ st, C, now: +new Date(today + 'T23:58'), today, diagLeft: C.diag.map((l, i) => ({ n: i + 1, left: 0, all: l.length })), verifyLeft: 0, due: 0, errors: 0 }).title;
+  };
+  const evening = run('2026-12-28T22:50'); assert.equal(evening('2026-12-28'), 'Seviye testi bitti'); assert.notEqual(evening('2026-12-29'), 'Seviye testi bitti'); // finished before midnight: the next day is a full one
+  assert.equal(run('2026-12-29T00:10')('2026-12-29'), 'Seviye testi bitti');
 });

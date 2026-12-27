@@ -78,7 +78,7 @@ function bubbles(sc) {
 const row = (b, i, next) => `<button class="row ${b.done ? 'done' : ''} ${next ? 'next' : ''}" data-b="${i}"><span class="o">${b.done ? '✓' : i + 1}</span><span class="t">${esc(b.title)}</span><span class="n">${b.min ? b.min + ' dk' : ''}</span><span class="s">${esc(b.sub)}</span></button>`;
 const screens = {
   bugun() {
-    const sc = E.scoreEstimate(st), p = dayPlan(ctxAll()), left = Math.round((new Date(st.profile.examDate + 'T04:00') - new Date(today() + 'T04:00')) / E.DAY), nx = p.blocks.findIndex(b => !b.done), tot = p.blocks.reduce((a, b) => a + b.min, 0);
+    const sc = E.scoreEstimate(st), p = dayPlan(ctxAll()), left = Math.round((new Date(st.profile.examDate + 'T12:00') - new Date(today() + 'T12:00')) / E.DAY), nx = p.blocks.findIndex(b => !b.done), tot = p.blocks.reduce((a, b) => a + b.min, 0);
     if (p.freeze && !st.plans[today()]) rec('plan', p.freeze);
     view.innerHTML = `<h1>${left > 0 ? `Sınava ${left} gün` : left === 0 ? 'Bugün sınav günü' : 'Sınav geçti'}</h1><p class="soft">${trDate(today())} · ${esc(phaseOf(left))}</p>
     <div class="sheet"><div class="score">${sc.ready ? `<b>${fmt(sc.mid)}</b><p><strong>Bugün girsen beklenen puanın.</strong><br>Büyük ihtimalle ${fmt(sc.low)} ile ${fmt(sc.high)} arası.</p>` : `<b>?</b><p><strong>Puanını henüz bilmiyoruz.</strong><br>Seviye testini bitirince burada gerçekçi bir tahmin göreceksin.</p>`}</div>

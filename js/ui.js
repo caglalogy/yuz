@@ -22,7 +22,7 @@ export const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(
 export const fmt = n => String(n).replace('.', ',');
 export const hush = () => $('#toast').classList.remove('on');
 let tt; export function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3200); }
-export const dayKey = (t = Date.now()) => { const d = new Date(t - 4 * 36e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+export const dayKey = (t = Date.now()) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 export const trDate = (k, o = { day: 'numeric', month: 'long', weekday: 'long' }) => new Date(k + 'T12:00').toLocaleDateString('tr-TR', o);
 export const ICON = {
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
