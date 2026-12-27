@@ -45,6 +45,7 @@ const WEIGHT = { diag: 1, verify: 1, mock: 2, prova: 1.5, drill: .6, review: 0 }
 
 export const newState = () => ({
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
+  topics: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
   answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
 });
 
@@ -89,10 +90,17 @@ export function applyEvent(st, e) {
       break;
     case 'why': st.why[d.item] = d.r; break; // the learner's own reason for a mistake
     case 'lesson': st.lessons[d.id] = e.ts; break;
+    case 'topic': st.topics[d.id] = gradeTopic(st.topics[d.id], d, e.ts, st.profile.examDate); break;
+    case 'feed': { // the swipe game: remembered so that cards rotate and shaky words come up sooner, never used as proof of knowledge
+      const f = st.feed, k = f.days[startOfDay(e.ts)] ||= { n: 0, right: 0 }; f.n++; k.n++; if (d.ok) { f.right++; k.right++; f.best = Math.max(f.best, ++f.run); } else f.run = 0;
+      if (d.id) f.seen[d.id] = { ok: !!d.ok, last: e.ts }; if (d.w) shaky(st, d.w, d.ok); break;
+    }
+    case 'match': { const m = st.match[d.m] ||= { plays: 0 }; m.plays++; if (!d.miss?.length && (!m.best || d.ms < m.best)) m.best = d.ms; for (const w of d.miss || []) shaky(st, w, false); break; }
     case 'block': { const k = st.days[d.day] ||= {}; k[d.id] = { done: d.done, min: d.min || 0 }; st.minutes += d.min || 0; break; }
   }
   return st;
 }
+const shaky = (st, w, ok) => { if (ok) delete st.feed.words[w]; else st.feed.words[w] = (st.feed.words[w] || 0) + 1; };
 export const reduce = events => [...events].sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1)).reduce(applyEvent, newState());
 
 // ---------- score ----------
@@ -150,6 +158,22 @@ export function gradeCard(c, g, ts, examDate) {
   if (examDate) { const last = startOfDay(+new Date(examDate + 'T12:00')) - DAY; if (n.due > last && ts < last - DAY * .5) n.due = last; }
   return n;
 }
+// where a word stands: "ogrendin" needs right answers on different days, because box 3 cannot be reached in one
+export const wordState = c => !c ? 'yeni' : c.box >= 3 ? 'ogrendin' : 'ogreniyor';
+
+// ---------- topics: read, test, come back ----------
+const TSTEPS = [1, 2, 4, 7]; export const PASS = .8;
+export function gradeTopic(t, d, ts, examDate) {
+  const n = { tries: 0, best: 0, box: 0, days: [], ...t }, r = d.right / d.n, k = startOfDay(ts), ok = r >= PASS;
+  n.tries++; n.last = ts; n.score = r; n.best = Math.max(n.best, r); n.miss = d.miss || [];
+  if (!ok) n.box = 0; else if (!n.days.includes(k)) { n.days = [...n.days, k]; n.box = Math.min(TSTEPS.length, n.box + 1); }
+  n.due = k + DAY * (ok ? TSTEPS[Math.max(0, n.box - 1)] + 1 : 1);
+  if (examDate && n.due > +new Date(examDate + 'T00:00') - DAY) n.due = Infinity; // nothing new the day before the exam
+  return n;
+}
+export const topicState = (t, read) => !t ? read ? 'okundu' : 'yeni' : t.score < PASS ? 'calisiliyor' : t.days.length >= 2 ? 'oturdu' : 'iyi';
+export const dueTopics = (st, now) => Object.entries(st.topics).filter(([, t]) => t.due <= now).sort((a, b) => a[1].due - b[1].due).map(([id]) => id);
+
 export const dueCards = (st, now) => Object.entries(st.cards).filter(([, c]) => c.due <= now).sort((a, b) => a[1].due - b[1].due).map(([w]) => w);
 export const dueErrors = (st, now) => Object.entries(st.items).filter(([, i]) => i.box !== undefined && i.due <= now).sort((a, b) => a[1].due - b[1].due).map(([id]) => id);
 

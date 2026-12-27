@@ -14,8 +14,10 @@ export function mockToday({ st, C, left, today }) {
 const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
 const lastMockDay = st => Object.entries(st.days).filter(([, d]) => d.deneme?.done).map(([k]) => k).sort().at(-1);
 
+// the topic to study for a weak skill: the most needed one that has not passed a test yet
+export const topicFor = (st, C, skill) => (C.topics || []).filter(t => t.skills[0] === skill && !(st.topics[t.id]?.score >= .8)).sort((a, b) => a.level - b.level)[0];
 export function dayPlan(x) {
-  const { st, C, now, today, diagLeft, verifyLeft, due, errors } = x, p = st.profile, H = (p.hours || 4) * 60, left = daysBetween(today, p.examDate), k = H / 240;
+  const { st, C, now, today, diagLeft, verifyLeft, due, errors, topicsDue = 0 } = x, p = st.profile, H = (p.hours || 4) * 60, left = daysBetween(today, p.examDate), k = H / 240;
   const D = st.days[today] || {}, done = id => !!D[id]?.done, B = [], add = b => B.push({ ...b, min: Math.round(b.min / 5) * 5, done: b.done ?? done(b.id) });
   const applyWin = p.examDate === '2027-01-16' && today >= '2027-01-04' && today <= '2027-01-07' && !Object.values(st.days).some(d => d.basvuru?.done);
   if (applyWin) add({ id: 'basvuru', title: 'e-YDS başvurunu yap', sub: 'Bugünün ilk işi. Kontenjan dolunca erken kapanıyor. Ödeme yalnız kartla yapılıyor. Ödedikten sonra AİS\'te başvuru kaydının oluştuğunu kontrol et.', min: 10, go: 'link', twice: true, url: 'https://ais.osym.gov.tr' });
@@ -76,14 +78,15 @@ export function dayPlan(x) {
     const n = Math.max(4, Math.round((i ? 30 : 40) * k * 60 / (SEC[s].sec + 35))); add({ id: 's-' + s, title: SEC[s].name, sub: lose(s) + `. ${n} soru, açıklamalı.`, min: (i ? 30 : 40) * k, go: 'drill', sec: s, n, drop: s === 'okuma' ? 9 : [8, 7, 1][i] });
   };
   section(main, 0); section(second, 1);
-  const gs = F?.gs || weakG.slice(0, 2).map(g => g[0]);
+  let topic; const gs = F?.gs || weakG.slice(0, 2).map(g => g[0]);
   const basic = F ? ['gramer', 'kelime'].find(s => F.ids.includes('t-' + s)) : ['gramer', 'kelime'].find(tip); if (basic) { const t = C.lessons.find(l => l.kind === 'tip' && l.sec === basic); add({ id: 't-' + basic, title: SEC[basic].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id }); }
-  if (gs.length) { const g = gs[0], l = C.lessons.find(l => l.skill === g || l.skills?.includes(g)); if (l && (!st.lessons[l.id] || done('l-' + g))) add({ id: 'l-' + g, title: l.title, sub: 'Kısa konu anlatımı', min: l.min, go: 'lesson', les: l.id }); add({ id: 'g-' + g, title: 'Dil bilgisi: ' + C.skills[g].name, sub: '9 soru, en zayıf konun', min: 20 * k, go: 'drill', skill: g, n: 9 }); if (gs[1] && k >= 1) add({ id: 'g-' + gs[1], title: 'Dil bilgisi: ' + C.skills[gs[1]].name, sub: '9 soru', min: 15, go: 'drill', skill: gs[1], n: 9, drop: 2 }); }
+  if (gs.length) { const g = gs[0], tp = F ? (C.topics || []).find(t => t.id === F.topic) : topicFor(st, C, g), l = C.lessons.find(l => l.skill === g || l.skills?.includes(g)); if (tp) { topic = tp.id; add({ id: 'l-' + g, title: 'Konu: ' + tp.title, sub: 'Oku, arada dene, sonunda 12 soruluk testi çöz', min: tp.min, go: 'topic', topic: tp.id }); } else if (l && (!st.lessons[l.id] || done('l-' + g))) add({ id: 'l-' + g, title: l.title, sub: 'Kısa konu anlatımı', min: l.min, go: 'lesson', les: l.id }); add({ id: 'g-' + g, title: 'Dil bilgisi: ' + C.skills[g].name, sub: '9 soru, en zayıf konun', min: 20 * k, go: 'drill', skill: g, n: 9 }); if (gs[1] && k >= 1) add({ id: 'g-' + gs[1], title: 'Dil bilgisi: ' + C.skills[gs[1]].name, sub: '9 soru', min: 15, go: 'drill', skill: gs[1], n: 9, drop: 2 }); }
   else add({ id: 's-gramer', title: 'Dil bilgisi karışık', sub: '12 soru, konular karışık', min: 20 * k, go: 'drill', sec: 'gramer', n: 12 });
+  if (topicsDue || done('konu')) add({ id: 'konu', title: 'Konu tekrarı', sub: topicsDue ? `${Math.min(3, topicsDue)} konudan kısa test, karışık sorular` : 'Tamamlandı', min: 10, go: 'topicReview', drop: 3 });
   if (errors || done('hata')) add({ id: 'hata', title: 'Yanlışlarım', sub: errors ? `${Math.min(25, errors)} soru geri döndü` : 'Tamamlandı', min: 20 * k, go: 'errors', drop: 6 });
   add({ id: 'k2', title: 'Akşam: kelime', sub: newOk ? `${Math.floor(fresh * .6)} yeni kelime. Akşam öğrenip sabah tekrar etmek daha kalıcı.` : 'Sadece bekleyen kartlar', min: 30 * k, go: 'cards', fresh: newOk ? Math.floor(fresh * .6) : 0 });
   const sum = () => B.reduce((t, b) => t + b.min, 0), last = B.pop();
   if (F ? F.ids.includes('s-' + third) : sum() + last.min + 30 * k <= H * 1.08) section(third, 2); B.push(last);
   if (F) B.splice(0, B.length, ...B.filter(b => b.done || F.ids.includes(b.id))); else while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
-  return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, main, second, third, gs, fresh, ids: B.map(b => b.id) } };
+  return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, main, second, third, gs, fresh, topic, ids: B.map(b => b.id) } };
 }

@@ -1,8 +1,11 @@
-import { $, esc, rich, fmt, mmss, toast, dayKey, trDate, canSpeak } from './ui.js';
+import { $, esc, rich, md, fmt, mmss, toast, dayKey, trDate, canSpeak } from './ui.js';
 import * as E from './engine.js';
 import * as store from './store.js';
 import * as run from './run.js';
 import { dayPlan, phaseOf } from './plan.js';
+import * as topics from './topics.js';
+import * as words from './words.js';
+import * as play from './play.js';
 
 let C, st = E.newState(), events = [];
 const view = $('#view'), today = () => dayKey();
@@ -10,10 +13,10 @@ const BIL = { biliyor: 'Kanıtlandı', muhtemel: 'Muhtemelen biliyorsun', belirs
 
 // ---------- content ----------
 async function loadContent() {
-  const names = ['items', 'passages', 'words', 'vocab', 'skills', 'lessons', 'mocks', 'method'];
+  const names = ['items', 'passages', 'words', 'vocab', 'skills', 'lessons', 'mocks', 'method', 'topics', 'feed'];
   const got = await Promise.all(names.map(n => fetch('data/' + n + '.json').then(r => { if (!r.ok) throw new Error(n); return r.json(); })));
   C = Object.fromEntries(names.map((n, i) => [n, got[i]]));
-  C.byId = Object.fromEntries(C.items.map(i => [i.id, i])); C.W = Object.fromEntries(C.words.map(w => [w.w, w]));
+  C.groups = C.topics.groups; C.topics = C.topics.list; C.byId = Object.fromEntries(C.items.map(i => [i.id, i])); C.W = Object.fromEntries(C.words.map(w => [w.w, w]));
   C.bank = C.items.filter(i => i.set === 'bank');
   C.diag = [1, 2, 3, 4, 5].map(n => C.items.filter(i => i.set === 'diag' && i.ses === n));
 }
@@ -28,12 +31,17 @@ function startItems(items, { ctx = 'drill', feedback = true, total, offset, afte
   if (!items.length) { toast('Bu bölümde yeni soru kalmadı.'); after?.(false); return; }
   // questions that share a passage stay together
   const g = new Map(); for (const i of items) { const k = i.pass || i.id; g.has(k) ? g.get(k).push(i) : g.set(k, [i]); }
-  run.questions({ items: [...g.values()].flatMap(a => a.sort((x, y) => (x.k || 0) - (y.k || 0))), passages: C.passages, feedback, ctx, seed: 11, record, why: (item, r) => rec('why', { item, r }), total, offset, done: (res, full) => { render(); if (res.length) summary(res, full, after); else after?.(full); } });
+  run.questions({ items: [...g.values()].flatMap(a => a.sort((x, y) => (x.k || 0) - (y.k || 0))), passages: C.passages, feedback, ctx, seed: 11, record, hint, why: (item, r) => rec('why', { item, r }), total, offset, done: (res, full) => { render(); if (res.length) summary(res, full, after); else after?.(full); } });
 }
 function summary(res, full, after) {
   const ok = res.filter(r => r.ok).length, solid = res.filter(r => r.ok && r.conf === 2).length, lucky = ok - solid, sure = res.filter(r => r.conf === 2).length;
   toast(`${res.length} soru: ${solid} sağlam doğru${lucky ? `, ${lucky} emin olmadan doğru` : ''}, ${res.length - ok} yanlış.`); after?.(full);
 }
+// after a mistake the short card of the topic is one tap away, without leaving the questions
+const hint = q => { const t = C.topics.find(t => t.skills[0] === q.skill && t.level === 1) || C.topics.find(t => t.skills[0] === q.skill); return t && q.sec === 'gramer' ? `<details class="hint"><summary>Konuyu hatırla: ${esc(t.title)}</summary><ul>${t.pocket.map(x => `<li>${md(x)}</li>`).join('')}</ul></details>` : ''; };
+const studyWords = l => { const t = Date.now(), ok = new Set(l.filter(w => !st.cards[w] || st.cards[w].due <= t)); // answering early proves little, so only a mistake counts then
+  run.cards({ queue: l.filter(w => st.cards[w]), fresh: l.filter(w => !st.cards[w]), maxMiss: 99, words: C.W, boxes: w => st.cards[w]?.box, record: (w, g) => { if (!g || ok.has(w)) rec('card', { w, g }); }, done: n => { render(); if (n) toast(`${n} kart sordum.`); } }); };
+const nextTopics = () => { const due = E.dueTopics(st, Date.now()), S = t => st.skills[t.skills[0]]?.p ?? E.PRIOR, open = C.topics.map((t, i) => [t, i]).filter(([t]) => !['oturdu', 'iyi'].includes(topics.stateOf(st, t.id)) && !due.includes(t.id)); return [...due.map(id => C.topics.find(t => t.id === id)).filter(Boolean), ...open.sort((a, b) => a[0].level - b[0].level || S(a[0]) - S(b[0]) || a[1] - b[1]).map(x => x[0])].slice(0, 3); };
 const blockDone = id => (min) => rec('block', { day: today(), id, done: true, min }).then(render);
 export const actions = {
   diag(n) { const all = C.diag[n - 1], left = all.filter(i => !st.items[i.id]); startItems(left, { ctx: 'diag', feedback: false, total: all.length, offset: all.length - left.length }); },
@@ -58,18 +66,24 @@ export const actions = {
   link(b) { if (b.twice && !opened.has(b.id)) { opened.add(b.id); open(b.url, '_blank', 'noopener'); toast('Bitirince bu satıra bir kez daha dokun.'); return; } if (!b.twice) open(b.url, '_blank', 'noopener'); blockDone(b.id)(b.min); },
   tick(b) { blockDone(b.id)(b.min); },
   go(b) { location.hash = b.hash; },
+  topic(b) { const id = b.topic; if (b.id && st.topics[id]?.last >= E.startOfDay(Date.now())) blockDone(b.id)(b.min); location.hash = '#konu-' + id; },
+  testTopics(ids, b) { const l = ids.map(i => C.topics.find(t => t.id === i)).filter(Boolean); if (!l.length) { toast('Şu an tekrar edilecek konu yok.'); if (b?.id) blockDone(b.id)(0); return; } const t = Date.now(); topics.test({ topics: l, st, record: d => rec('topic', d), done: end => { if (!end) return; const min = Math.max(1, Math.round((Date.now() - t) / 6e4)), p = dayPlan(ctxAll()).blocks.find(x => x.topic && ids.includes(x.topic) && !x.done); if (b?.id) blockDone(b.id)(min); else if (p) blockDone(p.id)(p.min); render(); scrollTo(0, 0); } }); },
+  topicReview(b) { actions.testTopics(E.dueTopics(st, Date.now()).slice(0, 3), b); },
+  feed() { play.feed({ C, st, rec: (k, d) => { rec(k, d).catch(() => { }); }, topic: id => { location.hash = '#konu-' + id; }, plan: () => dayPlan(ctxAll()).blocks.find(b => !b.done && b.min), done: render }); },
+  match(mode) { play.match({ C, st, mode, done: r => { if (r) rec('match', r); render(); } }); },
 };
 function cardQueue() {
   const yes = new Set(st.vocab.no ? C.vocab.real.map(x => x.w).filter(w => !st.vocab.no.includes(w)) : []);
   const nw = C.words.filter(w => !st.cards[w.w]).map(w => w.w); // words claimed as known in the check come last, but are still tested
-  return { due: E.dueCards(st, Date.now()).filter(w => C.W[w]), fresh: [...nw.filter(w => !yes.has(w)), ...nw.filter(w => yes.has(w))] };
+  const sh = nw.filter(w => st.feed.words[w]), rest = nw.filter(w => !st.feed.words[w]); // words missed in a game are taught first
+  return { due: E.dueCards(st, Date.now()).filter(w => C.W[w]), fresh: [...sh, ...rest.filter(w => !yes.has(w)), ...rest.filter(w => yes.has(w))] };
 }
 // after the level test: every skill that is still uncertain gets fresh questions until it is settled
 function verifyQueue() {
   const out = []; for (const [id] of Object.entries(C.skills)) { const s = st.skills[id]; if (!s) continue; const k = E.skillStatus(s); if (k !== 'belirsiz' && k !== 'muhtemel') continue; if (k === 'muhtemel' && s.last > E.startOfDay(Date.now())) continue; out.push(...E.pickItems(C.bank, st, { skill: id, n: k === 'muhtemel' ? 1 : 2, seed: 3 }).map(i => [i, (1 - s.p) * (i.f ?? 1)])); } return out.sort((a, b) => b[1] - a[1]).map(x => x[0]);
 }
 const diagLeft = () => C.diag.map((d, i) => ({ n: i + 1, left: d.filter(x => !st.items[x.id]).length, all: d.length }));
-const ctxAll = () => ({ st, C, now: Date.now(), today: today(), diagLeft: diagLeft(), verifyLeft: verifyQueue().length, due: E.dueCards(st, Date.now()).length, errors: E.dueErrors(st, Date.now()).filter(i => C.byId[i]).length });
+const ctxAll = () => ({ st, C, now: Date.now(), today: today(), diagLeft: diagLeft(), verifyLeft: verifyQueue().length, due: E.dueCards(st, Date.now()).length, errors: E.dueErrors(st, Date.now()).filter(i => C.byId[i]).length, topicsDue: E.dueTopics(st, Date.now()).length });
 
 // ---------- screens ----------
 function bubbles(sc) {
@@ -87,15 +101,27 @@ const screens = {
     view.querySelectorAll('[data-b]').forEach(e => e.onclick = () => { const b = p.blocks[+e.dataset.b]; actions[b.go](b.arg ?? b); });
   },
   calis() {
-    const pr = Object.fromEntries(E.priorities(st, Date.now()).map(x => [x.id, x])), c = ctxAll(), L = C.lessons;
+    const pr = Object.fromEntries(E.priorities(st, Date.now()).map(x => [x.id, x])), c = ctxAll(), L = C.lessons, wc = words.counts(C, st, Date.now());
     view.innerHTML = `<h1>Çalış</h1><p class="soft">Plan dışında çalışmak istediğinde.</p>
+    <section><h2>Ders çalış</h2><div class="list grid"><a class="row" href="#konular"><span class="o">${C.topics.length}</span><span class="t">Konular</span><span class="n">${c.topicsDue ? c.topicsDue + ' tekrar' : ''}</span><span class="s">Zamanlar, modallar, bağlaçlar: baştan sona anlatım, örnek ve test. ${C.topics.filter(t => topics.stateOf(st, t.id) === 'oturdu').length} konu oturdu.</span></a><a class="row" href="#kelimeler"><span class="o">A</span><span class="t">Kelimelerin</span><span class="n">${wc.tekrar ? wc.tekrar + ' tekrar' : ''}</span><span class="s">${wc.ogrendin} öğrendin, ${wc.ogreniyor} öğreniyorsun, ${wc.yeni} yeni. Hepsini gör, ara, çalış.</span></a></div></section>
     <section><h2>Her gün</h2><div class="list grid"><button class="row" data-a="cards"><span class="o">K</span><span class="t">Kelime kartları</span><span class="n">${c.due || ''}</span><span class="s">${c.due ? c.due + ' kart tekrar bekliyor' : 'Yeni kelime öğren'}. ${Object.keys(st.cards).length} / ${C.words.length} kelimeye başladın.</span></button><button class="row" data-a="errors"><span class="o">Y</span><span class="t">Yanlışlarım</span><span class="n">${c.errors || ''}</span><span class="s">Yanlışlar ve emin olmadan yaptığın doğrular burada döner.</span></button></div></section>
     <section><h2>Soru tipleri</h2><div class="list grid">${E.SECTIONS.map(s => { const n = C.bank.filter(i => i.sec === s.id), seen = n.filter(i => st.items[i.id]).length, l = L.find(x => x.sec === s.id && x.kind === 'tip'); return `<div class="row" style="cursor:default"><span class="o">${s.n}</span><span class="t">${esc(s.name)}</span><span class="n">${seen}/${n.length}</span><span class="s">Sınavda ${s.n} soru${pr[s.id].n >= 3 ? ` · şu an yaklaşık ${Math.round(pr[s.id].t * s.n)} doğru` : ''}<br>${l ? `<button class="text" data-l="${l.id}">${st.lessons[l.id] ? 'Taktiği tekrar izle' : 'Taktiği izle'}</button> ` : ''}<button class="text" data-d="${s.id}">Soru çöz</button></span></div>`; }).join('')}</div></section>
-    <section><h2>Dersler</h2><div class="list grid">${[...L.filter(l => l.kind === 'tip' && !l.sec), ...L.filter(l => l.kind !== 'tip')].map(l => `<button class="row ${st.lessons[l.id] ? 'done' : ''}" data-l="${l.id}"><span class="o">${st.lessons[l.id] ? '✓' : '▸'}</span><span class="t">${esc(l.title)}</span><span class="n">${l.min} dk</span><span class="s">${esc(l.sub || '')}</span></button>`).join('')}</div></section>
+    <section><h2>Sesli dersler</h2><div class="list grid">${[...L.filter(l => l.kind === 'tip' && !l.sec), ...L.filter(l => l.kind !== 'tip')].map(l => `<button class="row ${st.lessons[l.id] ? 'done' : ''}" data-l="${l.id}"><span class="o">${st.lessons[l.id] ? '✓' : '▸'}</span><span class="t">${esc(l.title)}</span><span class="n">${l.min} dk</span><span class="s">${esc(l.sub || '')}</span></button>`).join('')}</div></section>
     <section><h2>Denemeler</h2><div class="list">${(st.profile.booklets ? C.mocks : []).map(m => { const d = st.mocks.findLast(x => x.mock === m.id); return `<button class="row ${d ? 'done' : ''}" data-m="${m.id}"><span class="o">${d ? '✓' : '80'}</span><span class="t">${esc(m.name)}</span><span class="n">${d ? fmt(d.right * 1.25) : '180 dk'}</span><span class="s">${esc(d ? 'Sonucu ve çözüm notlarını gör' : m.sub)}</span></button>`; }).join('')}${provas().map(([s]) => { const d = st.mocks.findLast(x => x.mock === s); return `<button class="row ${d ? 'done' : ''}" data-p="${s}"><span class="o">${d ? '✓' : '80'}</span><span class="t">Özgün prova ${s.slice(5)}</span><span class="n">${d ? fmt(d.right * 1.25) : '180 dk'}</span><span class="s">${d ? 'Sonucu ve açıklamaları gör' : 'Gerçek e-YDS ekranına benzer düzen. Kitapçık gerekmez.'}</span></button>`; }).join('')}</div></section>`;
     const on = (k, f) => view.querySelectorAll(`[data-${k}]`).forEach(e => e.onclick = () => f(e.dataset[k]));
     on('a', a => actions[a]()); on('l', les => actions.lesson({ les })); on('d', sec => actions.drill({ sec, n: 15 })); on('p', set => actions.prova({ set }));
     on('m', m => st.mocks.some(x => x.mock === m) ? location.hash = '#deneme-' + m : actions.mock({ mock: m }));
+  },
+  konular() { topics.library(view, { C, st, now: Date.now(), suggest: nextTopics() }); },
+  konu(id) { topics.page(view, id, { C, st, rec, start: ids => actions.testTopics(ids), lesson: les => actions.lesson({ les }), drill: skill => actions.drill({ skill, n: 10 }) }); },
+  kelimeler() { words.screen(view, { C, st, now: Date.now(), study: studyWords }); },
+  oyna() {
+    const d = st.feed.days[E.startOfDay(Date.now())], due = cardQueue().due.length;
+    view.innerHTML = `<h1>Oyna</h1><button class="hero" id="fe"><span class="disc" aria-hidden="true"></span><span class="h">Kaydır</span><span>Canın telefonda boş boş gezinmek isteyince bunu aç. Her kart birkaç saniye${due ? `, bekleyen ${due} kelimen de aralarında` : ''}.</span><b>Başla</b></button>
+    <p class="soft small" style="margin-top:.8rem">${d ? `Bugün ${d.n} kart, ${d.right} doğru. ` : ''}${st.feed.best > 2 ? `En uzun serin ${st.feed.best}.` : ''}</p>
+    <section><h2>Eşleştir</h2><p class="soft" style="margin:-.4rem 0 .9rem">Altı tur, her turda beş çift. Süre tutulur.</p><div class="list grid">${Object.entries(play.MODES).map(([k, [t, s]]) => `<button class="row" data-m="${k}"><span class="o">${{ es: '=', zit: '↔', tr: 'Tr', edat: 'to' }[k]}</span><span class="t">${t}</span><span class="n">${st.match[k]?.best ? mmss(st.match[k].best / 1000) : ''}</span><span class="s">${s}</span></button>`).join('')}</div></section>
+    <p class="soft small" style="margin-top:1.6rem;max-width:40rem">Oyundaki doğrular seviyeni yükseltmez, çünkü iki şıkta şans payı büyük. Dört şıklı "Tekrar zamanı" kartları ise gerçek tekrar sayılır. Takıldığın kelimeler kart çalışmanda öne gelir.</p>`;
+    $('#fe').onclick = () => actions.feed(); view.querySelectorAll('[data-m]').forEach(b => b.onclick = () => actions.match(b.dataset.m));
   },
   karne() {
     const sc = E.scoreEstimate(st), cf = st.conf, by = {}; for (const [id, s] of Object.entries(C.skills)) (by[s.sec] ||= []).push([id, s.name, E.skillStatus(st.skills[id])]);
@@ -118,7 +144,7 @@ const screens = {
     <section><h2>Verilerin</h2><p><button class="alt" id="cp">Yedeği kopyala</button></p><p class="soft small" style="margin-top:.5rem">${events.length} kayıt. Yedek, panoya metin olarak kopyalanır.</p><details style="margin-top:.8rem"><summary>Yedekten geri yükle</summary><form id="rf" style="margin-top:.8rem"><label>Kopyaladığın yedeği buraya yapıştır<textarea id="rt" rows="4" required spellcheck="false"></textarea></label><button class="alt">Geri yükle</button><p class="soft small">Buradaki kayıtlar silinmez, yedektekiler eklenir.</p></form></details></section>`;
     $('#rf').onsubmit = async e => {
       e.preventDefault(); let l = null; try { l = JSON.parse($('#rt').value); } catch { }
-      const kinds = ['profile', 'ans', 'plan', 'vocab', 'card', 'mock', 'why', 'lesson', 'block'];
+      const kinds = ['profile', 'ans', 'plan', 'vocab', 'card', 'mock', 'why', 'lesson', 'block', 'topic', 'feed', 'match'];
       if (!Array.isArray(l) || !l.length || !l.every(x => x && typeof x.id === 'string' && Number.isFinite(x.ts) && kinds.includes(x.kind) && x.data && typeof x.data === 'object')) return toast('Bu bir yedek değil. Metnin tamamını yapıştırdığından emin ol.');
       try { const n = events.length; await store.importEvents(l.map(({ id, ts, kind, data }) => ({ id, ts, kind, data }))); await reload(); render(); toast(`${events.length - n} kayıt eklendi.`); store.sync?.(); } catch { toast('Geri yüklenemedi. Depolama alanını kontrol et.'); }
     };
@@ -164,6 +190,7 @@ const HOW = {
 };
 const first = () => installed || !(isPhone || isMac) ? '' : `<p class="note" style="margin-top:1.4rem;max-width:34rem"><strong>Önce kur, sonra başla.</strong> ${HOW[/Android/.test(UA) ? 'android' : isPhone ? 'phone' : 'mac']} ${store.cloud ? 'Simgeden girip hesabını orada aç; tarayıcıdaki girişin kurulu uygulamaya geçmez.' : 'Uygulamayı oradaki simgeden açıp başla; tarayıcıda yaptıkların kurulu uygulamada görünmez.'}</p>`;
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || [...view.querySelectorAll('input:not([type=checkbox]):not([type=date]), textarea')].some(i => i.value !== i.defaultValue);
+const reading = () => /^#(konu-|kelimeler)/.test(location.hash); // keep the place and the answers on a page being studied
 function welcome() {
   $('#tabs').hidden = true; const u = store.user();
   view.innerHTML = `<h1>YDS'ye hedefin 100</h1><p class="soft" style="max-width:34rem;margin-top:.6rem">Önce ne bildiğini şansa yer bırakmadan ölçeceğiz. Sonra her gün sadece puan getirecek işi yapacaksın.</p>${first()}<div class="sheet"><div class="dots" aria-hidden="true">${Array.from({ length: 80 }, (_, i) => `<i>${i + 1}</i>`).join('')}</div></div>
@@ -176,19 +203,19 @@ function welcome() {
 // ---------- router ----------
 function render() {
   if (!$('#run').hidden) return; const [r, ...a] = (location.hash.slice(1) || 'bugun').split('-'); if (!st.profile.examDate) return welcome();
-  $('#tabs').hidden = false; $('#tabs').querySelectorAll('a').forEach(x => x.hash === '#' + ({ deneme: 'calis', yontem: 'hesap' }[r] || r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
+  $('#tabs').hidden = false; $('#tabs').querySelectorAll('a').forEach(x => x.hash === '#' + ({ deneme: 'calis', konular: 'calis', konu: 'calis', kelimeler: 'calis', yontem: 'hesap' }[r] || r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   (screens[r] || screens.bugun)(a.join('-'));
 }
 let lastHash = location.hash; addEventListener('hashchange', () => { if (location.hash !== lastHash) { lastHash = location.hash; render(); scrollTo(0, 0); } });
-store.onSync(async s => { const e = $('#sy'); if (e) e.textContent = { busy: 'Eşitleniyor…', ok: 'İlerlemen hesabında saklanıyor.', new: 'İlerlemen hesabında saklanıyor.', offline: 'İnternet yok. Çalışmaya devam et, sonra eşitlenir.', error: 'Eşitlenemedi. Birazdan tekrar denenecek.', expired: 'Oturumun kapandı. Çıkış yapıp yeniden giriş yap; bu cihazdaki kayıtların duruyor.' }[s]; if (s === 'new') { await reload(); if (!typing()) render(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); if (!typing()) render(); } }); addEventListener('online', () => store.sync());
+store.onSync(async s => { const e = $('#sy'); if (e) e.textContent = { busy: 'Eşitleniyor…', ok: 'İlerlemen hesabında saklanıyor.', new: 'İlerlemen hesabında saklanıyor.', offline: 'İnternet yok. Çalışmaya devam et, sonra eşitlenir.', error: 'Eşitlenemedi. Birazdan tekrar denenecek.', expired: 'Oturumun kapandı. Çıkış yapıp yeniden giriş yap; bu cihazdaki kayıtların duruyor.' }[s]; if (s === 'new') { await reload(); if (!typing() && !reading()) render(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); if (!typing() && !reading()) render(); } }); addEventListener('online', () => store.sync());
 function boot() { render(); store.sync(); }
 try { await Promise.all([loadContent(), reload()]); boot(); navigator.storage?.persist?.(); }
 catch (e) { console.error(e); view.innerHTML = '<p class="wait">Açılamadı. İnternetini kontrol edip sayfayı yenile.</p>'; }
 // a new release reaches an installed phone by itself, but never in the middle of a question or a form
 if (navigator.serviceWorker && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
   const sw = navigator.serviceWorker; let had = !!sw.controller, stale = false;
-  const swap = () => { if (stale && $('#run').hidden && !typing()) location.reload(); };
+  const swap = () => { if (stale && $('#run').hidden && !typing() && !reading()) location.reload(); };
   sw.addEventListener('controllerchange', () => { stale = had; had = true; swap(); }); // the very first one is only the install
   sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { swap(); r.update().catch(() => { }); } })).catch(() => { });
   addEventListener('hashchange', swap);

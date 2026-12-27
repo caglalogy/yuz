@@ -4,18 +4,19 @@ import * as E from './engine.js';
 import { prefs } from './store.js';
 const L = 'ABCDE', root = () => $('#run');
 let onKey = null, cleanup = null, closing = null;
-addEventListener('keydown', e => { if (onKey && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT)$/.test(e.target.tagName)) onKey(e); });
+addEventListener('keydown', e => { if (onKey && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) onKey(e); });
 addEventListener('popstate', () => { if (closing) shut(); });
-function open({ progress = true, onClose, wide } = {}) {
-  const r = root(); r.hidden = false; $('#app').inert = true; hush();
+export function open({ progress = true, onClose, wide, cls = '' } = {}) {
+  const r = root(); r.hidden = false; r.className = cls; $('#app').inert = true; hush();
   r.innerHTML = `<header><button class="x" id="x" aria-label="Kapat">${ICON.close}</button>${progress ? '<div class="p"><i style="width:0"></i></div>' : '<div style="flex:1"></div>'}<span class="clock" id="clock"></span></header><div id="body" tabindex="-1"><div class="wrap${wide ? ' wide' : ''}" id="w"></div></div><div id="foot"><div id="f"></div></div>`;
   history.pushState({ run: 1 }, ''); closing = onClose || (() => { });
   $('#x').onclick = () => history.back();
 }
 function shut() { const f = closing; closing = null; onKey = null; cleanup?.(); cleanup = null; root().hidden = true; root().innerHTML = ''; $('#app').inert = false; f(); }
 export const close = () => history.back();
-const setP = x => { const i = $('#run header .p i'); if (i) i.style.width = 100 * x + '%'; };
-const top = () => { $('#body').scrollTop = 0; $('#body').focus({ preventScroll: true }); };
+export const wire = ({ keys, clean, end }) => { if (keys) onKey = keys; if (clean) cleanup = clean; if (end) closing = end; }; // for work surfaces that live in other modules
+export const setP = x => { const i = $('#run header .p i'); if (i) i.style.width = 100 * x + '%'; };
+export const top = () => { $('#body').scrollTop = 0; $('#body').focus({ preventScroll: true }); };
 
 // ---------- questions ----------
 const passage = P => `<div class="pass box" lang="en">${P.title ? `<h3>${esc(P.title)}</h3>` : ''}<div id="pt">${gapify(rich(P.text)).replace(/\n/g, '<br>')}</div><button class="text big" type="button" aria-expanded="false">Metnin tamamını aç</button></div>`;
@@ -31,7 +32,7 @@ function insert(q, o, P) { // show the chosen option inside the gap
 const WHY = [['kelime', 'Kelimeyi bilmiyordum'], ['kural', 'Kuralı bilmiyordum'], ['mantik', 'Bağlantıyı kaçırdım'], ['iki', 'İki şıkta kaldım'], ['dikkat', 'Dikkatsizlik']];
 export const WHYS = Object.fromEntries(WHY);
 // items: question objects; feedback: show the explanation after each; record(answer) stores the event
-export function questions({ items, passages, feedback, ctx, seed, record, why, done, review, total = items.length, offset = 0 }) {
+export function questions({ items, passages, feedback, ctx, seed, record, why, hint, done, review, total = items.length, offset = 0 }) {
   let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [];
   open({ onClose: () => done(res, false) }); cleanup = () => clearInterval(iv);
   iv = setInterval(() => { if (!shown && t0) $('#clock').textContent = mmss((Date.now() - t0) / 1000); }, 500);
@@ -66,7 +67,7 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, d
     if (!feedback) { i++; return draw(); }
     shown = true; explain(q, o);
     const head = ok ? (conf === 2 ? 'Doğru.' : conf === 1 ? 'Doğru, ama emin değildin. Tekrar gelecek.' : 'Şansla doğru. Bilgi saymıyorum, tekrar gelecek.') : conf === 2 ? 'Yanlış. Emindin, yani burada yanlış bir bilgi var.' : 'Yanlış.';
-    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}<p>${rich(q.why)}</p>${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}</div>`;
+    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}<p>${rich(q.why)}</p>${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}</div>`;
     $('#fb').querySelectorAll('[data-w]').forEach(b => b.onclick = () => { why(q.id, b.dataset.w); $('#fb').querySelectorAll('[data-w]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = () => { i++; draw(); }; const pin = $('.pass.box'); $('#fb').style.scrollMarginTop = pin && getComputedStyle(pin).position === 'sticky' && !matchMedia('(min-width:60rem)').matches ? pin.offsetHeight + 'px' : ''; $('#fb').scrollIntoView({ block: q.pass ? 'start' : 'nearest', behavior: 'smooth' });
   };

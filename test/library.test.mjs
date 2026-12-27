@@ -1,0 +1,61 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
+import * as E from '../js/engine.js'; import { dayPlan, topicFor } from '../js/plan.js';
+const load = n => JSON.parse(fs.readFileSync(new URL('../data/' + n + '.json', import.meta.url)));
+const T = load('topics'), F = load('feed'), W = load('words'), SK = load('skills'), LES = load('lessons'), day = (d, h = 10) => +new Date('2026-12-28T00:00') + d * E.DAY + h * 36e5;
+const ev = (kind, data, ts) => ({ id: Math.random().toString(36), ts, kind, data }), S = l => E.reduce([ev('profile', { examDate: '2027-01-16', hours: 4 }, day(0, 0)), ...l]);
+const tst = (right, d, h) => ev('topic', { id: 'x', right, n: 12, miss: ['t1'] }, day(d, h));
+
+test('a topic settles only after passing on two different days', () => {
+  assert.equal(E.topicState(undefined), 'yeni'); assert.equal(E.topicState(undefined, 1), 'okundu');
+  assert.equal(E.topicState(S([tst(7, 0)]).topics.x), 'calisiliyor');
+  assert.equal(E.topicState(S([tst(10, 0), tst(12, 0, 11)]).topics.x), 'iyi', 'the same day twice is not enough');
+  assert.equal(E.topicState(S([tst(10, 0), tst(11, 2)]).topics.x), 'oturdu');
+  assert.equal(E.topicState(S([tst(10, 0), tst(11, 2), tst(3, 5)]).topics.x), 'calisiliyor', 'a failed return reopens it');
+});
+test('topics come back: next day after a miss, later and later after a pass, never on the last day', () => {
+  const due = (l, d) => E.dueTopics(S(l), day(d, 0) + 1).length;
+  assert.equal(due([tst(5, 0)], 0), 0); assert.equal(due([tst(5, 0)], 1), 1);
+  assert.equal(due([tst(12, 0)], 1), 0); assert.equal(due([tst(12, 0)], 2), 1);
+  assert.equal(due([tst(12, 0), tst(12, 2)], 4), 0); assert.equal(due([tst(12, 0), tst(12, 2)], 5), 1);
+  assert.equal(due([tst(12, 18)], 18.9), 0);
+});
+test('the game never proves knowledge, it only brings shaky words forward', () => {
+  const st = S([ev('feed', { k: 'soz', w: 'emerge', ok: false, id: 'w:emerge' }, day(0)), ev('feed', { k: 'kural', id: 'kural-001', ok: true }, day(0) + 1e3), ev('feed', { k: 'kural', id: 'kural-002', ok: true }, day(0) + 2e3), ev('match', { m: 'es', ms: 60000, n: 30, miss: ['decline'] }, day(0) + 3e3)]);
+  assert.deepEqual(Object.keys(st.skills), []); assert.deepEqual(Object.keys(st.cards), []); assert.deepEqual(Object.keys(st.feed.words).sort(), ['decline', 'emerge']);
+  assert.equal(st.feed.best, 2); assert.equal(st.feed.days[E.startOfDay(day(0))].n, 3); assert.equal(st.match.es.best, undefined, 'a round with mistakes is no record');
+  assert.equal(S([ev('match', { m: 'es', ms: 50000, n: 30, miss: [] }, day(0)), ev('match', { m: 'es', ms: 70000, n: 30, miss: [] }, day(1))]).match.es.best, 50000);
+});
+test('a word counts as learned only after answers on different days', () => {
+  const c = (g, d) => ev('card', { w: 'emerge', g }, day(d)); assert.equal(E.wordState(undefined), 'yeni');
+  assert.equal(E.wordState(S([c(3, 0)]).cards.emerge), 'ogreniyor'); assert.equal(E.wordState(S([c(3, 0), c(2, 2)]).cards.emerge), 'ogrendin'); assert.equal(E.wordState(S([c(3, 0), c(2, 2), c(0, 6)]).cards.emerge), 'ogreniyor');
+});
+test('the plan offers the needed topic first and moves on when it passed', () => {
+  const C = { topics: T.list }; let st = E.newState(); const a = topicFor(st, C, 'g-perfect'); assert.equal(a.level, 1); assert.equal(a.skills[0], 'g-perfect');
+  E.applyEvent(st, ev('topic', { id: a.id, right: 12, n: 12 }, day(0))); assert.notEqual(topicFor(st, C, 'g-perfect')?.id, a.id);
+});
+
+test('every matching round has exactly one solution', async () => {
+  globalThis.document = { querySelector: () => null, addEventListener() {} }; globalThis.addEventListener = () => {}; globalThis.localStorage = { getItem: () => null, setItem() {} };
+  const { pairs } = await import('../js/play.js'), C = { words: W }, st = E.newState(), H = new Map(W.map(w => [w.w, w]));
+  for (const m of ['es', 'zit', 'tr', 'edat']) { const skip = new Set(); for (let s = 0; s < 60; s++) {
+    if (s % 6 === 0) skip.clear(); const P = pairs(C, st, m, 5, s * 131 + 7, skip); P.forEach(p => skip.add(p.w.w)); assert.equal(P.length, 5, m); assert.equal(new Set(P.flatMap(p => [p.a, p.b])).size, 10, m);
+    for (const x of P) for (const y of P) if (x !== y) assert.ok(m === 'edat' ? !H.has(x.a + ' ' + y.b) : m === 'zit' ? !x.w.ant.includes(y.b) : ![x.w.s, ...x.w.syn].includes(y.b), `${m}: ${y.b} fits exactly one word, not ${x.a} and ${y.a}`);
+  } }
+});
+
+// ---------- content ----------
+const Q = q => { if (q.t === 'mc') { assert.ok(q.ans >= 0 && q.ans < q.opts.length, q.q); assert.equal(new Set(q.opts).size, q.opts.length, q.q); } else if (q.t === 'write') { assert.equal(q.q.split('----').length, 2, q.q); assert.ok(q.ans.length); } else { const n = q.q.match(/\[\[.+?\]\]/g).length; assert.ok(q.t === 'err' && n >= 3 && q.ans < n && q.fix, q.q); } assert.ok(q.why, q.q); };
+test('the library is complete', () => {
+  assert.equal(T.list.length, 36); assert.equal(new Set(T.list.map(t => t.id)).size, 36); const all = [];
+  for (const t of T.list) { assert.ok(T.groups[t.group], t.id); assert.ok(!t.les || LES.some(l => l.id === t.les), t.id); for (const s of t.skills) assert.ok(SK[s], t.id + ' ' + s); assert.equal(t.test.length, 12, t.id); assert.ok(t.parts.length >= 4 && t.parts.every(p => p.check && p.blocks.length)); const q = [...t.warm, ...t.parts.map(p => p.check), ...t.test]; q.forEach(Q); all.push(...q.map(x => x.q)); for (const p of t.parts) for (const b of p.blocks) if (b.t === 'ex') for (const h of b.hl || []) assert.ok(b.en.includes(h), h); }
+  assert.equal(new Set(all).size, all.length, 'no question twice');
+  for (const s of Object.keys(SK).filter(s => s.startsWith('g-'))) assert.ok(T.list.some(t => t.skills.includes(s)), s + ' has no topic');
+});
+test('game cards are sound', () => {
+  assert.ok(F.length > 380); assert.equal(new Set(F.map(c => c.id)).size, F.length); const ids = new Set(T.list.map(t => t.id));
+  for (const c of F) { assert.ok(['hata', 'bag', 'kural', 'ikiz', 'ayni', 'ceviri', 'merak'].includes(c.k)); if (c.topic) assert.ok(ids.has(c.topic), c.id); if (c.opts) assert.ok(c.ans < c.opts.length, c.id); if (c.k === 'merak') assert.ok(c.en.includes(c.w) && /^https:/.test(c.src), c.id); assert.ok(c.why, c.id); }
+});
+test('synonyms and antonyms never contradict each other', () => {
+  assert.ok(W.filter(w => w.s).length > 900); assert.ok(W.filter(w => w.ant).length > 350);
+  for (const w of W) { assert.notEqual(w.s, w.w); for (const a of w.ant || []) assert.ok(a !== w.s && a !== w.w && !w.syn.includes(a), w.w + ' / ' + a); }
+});

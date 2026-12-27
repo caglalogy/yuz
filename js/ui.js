@@ -3,6 +3,8 @@ export const $ = (s, r = document) => r.querySelector(s);
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // content markup: [[underlined]]
 export const rich = s => esc(s).replace(/\[\[(.+?)\]\]/g, '<u>$1</u>');
+// Turkish explanations: «english» and **important**
+export const md = s => esc(s).replace(/(^|[\s(«])-(?=\p{L})/gu, '$1-\u2060').replace(/«(.+?)»/g, '<i lang="en">$1</i>').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 export function lit(text, marks = []) { // highlight clue fragments
   let h = rich(text);
   for (const m of marks) { const k = rich(m); if (k && h.includes(k)) h = h.replace(k, '<mark>' + k + '</mark>'); }
