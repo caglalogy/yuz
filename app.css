@@ -84,9 +84,10 @@ table{border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-alig
 
 /* forms */
 form{display:grid;gap:1rem;max-width:26rem}label{display:grid;gap:.3rem;font-weight:600}
-input:not([type=checkbox]),select,textarea{width:100%;padding:.55rem .8rem;border:1.5px solid var(--line);border-radius:.6rem;background:var(--bg);font-size:1rem;font-weight:400}
+input:not([type=checkbox],[type=radio]),select,textarea{width:100%;padding:.55rem .8rem;border:1.5px solid var(--line);border-radius:.6rem;background:var(--bg);font-size:1rem;font-weight:400}
 /* iPhone gives date fields their own width and centres them */input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;max-width:100%;min-height:2.9rem;text-align:start}input::-webkit-date-and-time-value{text-align:start}
 label.tick{grid-template-columns:auto 1fr;align-items:start;gap:.7rem;font-weight:500;min-height:var(--tap)}label.tick input{width:1.4rem;height:1.4rem;margin:.1rem 0 0;accent-color:var(--pink)}
+fieldset{border:0;margin:0;padding:0;display:grid;gap:.9rem}legend{padding:0;margin-bottom:.6rem;font-weight:600}
 .err{color:var(--bad);font-weight:600}
 
 /* full-screen work surface */
@@ -128,6 +129,7 @@ a.row{color:inherit;text-decoration:none}a.row:hover .t{color:var(--pink)}
 .konu{max-width:44rem}.konu>section{margin-top:3rem;scroll-margin-top:1rem}.konu section>*+*{margin-top:1rem}.konu section>h2{font-size:1.55rem;margin-bottom:0}
 .meta{display:flex;flex-wrap:wrap;gap:.2rem 1.2rem;margin-top:.5rem;color:var(--soft);font-weight:600}.meta span:first-child{color:var(--pink)}
 .sheet .core{font-size:clamp(1.2rem,1.05rem + .8vw,1.5rem);line-height:1.4;font-weight:650;text-wrap:balance}.sheet .core~p{margin-top:.8rem}.sheet .text svg{width:1.1rem;height:1.1rem;vertical-align:-.2rem}.sheet .text{text-align:start}
+.bil{display:flex;flex-wrap:wrap;gap:.4rem 1rem;align-items:center;margin-top:1rem}.bil p{flex:1 1 14rem;margin:0}
 .toc{display:flex;gap:.5rem;overflow-x:auto;padding:1.1rem max(1rem,env(safe-area-inset-left)) .4rem;margin-inline:calc(-1*max(1rem,env(safe-area-inset-left)));scrollbar-width:none}.toc .chip{flex:none}.toc .here{box-shadow:inset 0 0 0 2px var(--pink)}
 .konu i[lang=en],.fb i[lang=en],.hint i[lang=en],.miss i[lang=en]{font-style:normal;font-weight:650;color:var(--pink)}
 .konu .ex{display:grid;grid-template-columns:1fr auto;gap:0 .3rem}.konu .ex>p{grid-column:1}.konu .ex .say{grid-area:1/2/3/3;align-self:start}.konu .ex p:first-child{font-size:1.12rem;line-height:1.5;font-weight:560}.konu .ex mark,.trap u{font-weight:700}.konu .ex .small{margin-top:.25rem}

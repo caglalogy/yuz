@@ -78,7 +78,7 @@ export function applyEvent(st, e) {
       }
       break;
     }
-    case 'plan': st.plans[d.day] ||= d; break; // first plan of the day wins, on every device
+    case 'plan': if (!st.plans[d.day] || (st.plans[d.day].path || '') !== (d.path || '')) st.plans[d.day] = d; break; // first plan of the day wins, on every device, until the learner takes the other path
     case 'vocab': st.vocab = { ...d, ts: e.ts }; break;
     case 'card': st.cards[d.w] = gradeCard(st.cards[d.w], d.g, e.ts, st.profile.examDate); break;
     case 'mock':
@@ -166,11 +166,16 @@ export const wordState = c => !c ? 'yeni' : c.box >= 3 ? 'ogrendin' : 'ogreniyor
 const TSTEPS = [1, 2, 4, 7]; export const PASS = .8;
 export function gradeTopic(t, d, ts, examDate) {
   const n = { tries: 0, best: 0, box: 0, days: [], ...t }, r = d.right / d.n, k = startOfDay(ts), ok = r >= PASS;
-  n.tries++; n.last = ts; n.score = r; n.best = Math.max(n.best, r); n.miss = d.miss || [];
+  n.tries++; n.last = ts; n.first ??= ts; if (d.skip) n.skip = 1; /* passed without reading */ n.score = r; n.best = Math.max(n.best, r); n.miss = d.miss || [];
   if (!ok) n.box = 0; else if (!n.days.includes(k)) { n.days = [...n.days, k]; n.box = Math.min(TSTEPS.length, n.box + 1); }
   n.due = k + DAY * (ok ? TSTEPS[Math.max(0, n.box - 1)] + 1 : 1);
   if (examDate && n.due > +new Date(examDate + 'T00:00') - DAY) n.due = Infinity; // nothing new the day before the exam
   return n;
+}
+// "I know this": six questions, typed answers and corrections before choices, so that luck helps as little as possible
+export function pickQuick(t) {
+  const by = k => t.test.map((q, i) => ['t' + i, q]).filter(([, q]) => q.t === k), l = ['write', 'err', 'mc'].map(by), out = []; // two of each kind while they last
+  for (let i = 0; out.length < 6 && i < t.test.length; i++) for (const x of l) if (x[i] && out.length < 6) out.push(x[i]); return out;
 }
 export const topicState = (t, read) => !t ? read ? 'okundu' : 'yeni' : t.score < PASS ? 'calisiliyor' : t.days.length >= 2 ? 'oturdu' : 'iyi';
 export const dueTopics = (st, now) => Object.entries(st.topics).filter(([, t]) => t.due <= now).sort((a, b) => a[1].due - b[1].due).map(([id]) => id);
@@ -182,9 +187,9 @@ export const dueErrors = (st, now) => Object.entries(st.items).filter(([, i]) =>
 export function priorities(st, now) {
   return SECTIONS.map(s => { const e = sectionEstimate(st, s.id, now); return { id: s.id, lost: s.n * (1 - e.t), t: e.t, n: e.n }; }).sort((a, b) => b.lost - a.lost);
 }
-export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false }) {
-  const pool = bank.filter(i => (!sec || i.sec === sec) && (!skill || i.skill === skill) && (allowSeen || !st.items[i.id]));
-  const weak = i => { const s = st.skills[i.skill]; return s ? 1 - s.p : .7; };
+export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false, easy = false }) {
+  const pool = bank.filter(i => (!sec || i.sec === sec) && (!skill || [].concat(skill).includes(i.skill)) && (allowSeen || !st.items[i.id]));
+  const weak = i => { const s = st.skills[i.skill]; return (s ? 1 - s.p : .7) + (easy ? (3 - (i.lvl || 3)) * .25 : 0); };
   if (sec && !skill && pool.some(i => i.pass)) { // questions on one passage are always taken together
     const g = new Map(); for (const i of pool) g.has(i.pass) ? g.get(i.pass).push(i) : g.set(i.pass, [i]);
     const out = []; for (const a of [...g.values()].map(a => ({ a, k: a.reduce((x, i) => x + weak(i), 0) / a.length + rnd(hash(a[0].pass) + seed) * .5 })).sort((x, y) => y.k - x.k).map(x => x.a)) { if (out.length && out.length + a.length > n + 1) break; out.push(...a); }

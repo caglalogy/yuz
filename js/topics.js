@@ -48,12 +48,13 @@ const BLOCK = {
   list: b => `<ul>${b.list.map(x => `<li>${md(x)}</li>`).join('')}</ul>`,
 };
 export const stateOf = (st, id) => E.topicState(st.topics[id], st.lessons['k:' + id]);
-export function page(view, id, { C, st, rec, start, lesson, drill }) {
+export function page(view, id, { C, st, rec, start, quick, lesson, drill }) {
   const T = C.topics, i = T.findIndex(t => t.id === id), t = T[i]; if (!t) return location.hash = '#konular';
   const les = C.lessons.find(l => l.id === t.les), K = 'yuz.konu.' + id, was = prefs.get(K) || 0, s = stateOf(st, id), go = n => $('#pt' + n, view).scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   view.innerHTML = `<article class="konu"><p><a href="#konular" class="soft">Konular</a></p><h1>${esc(t.title)}</h1><p class="soft">${esc(t.sub)}</p>
   <p class="small meta"><span>${LEVEL[t.level]}</span><span>${t.min} dk</span><span>${STATE[s]}</span></p>
   <div class="sheet"><p class="core">${md(t.core)}</p><p class="small">${md(t.why)}</p>${les ? `<p><button class="text" id="ls">${ICON.play} Önce dinlemek istersen: ${les.min} dakikalık sesli ders</button></p>` : ''}</div>
+  ${st.topics[id] ? '' : prefs.get('yuz.bil.' + id) ? '<p class="soft bil">Kısa testte eksik çıktı. Konuyu oku; sonunda 12 soruluk test var.</p>' : '<div class="bil"><button class="alt" id="bl">Bunu biliyorum</button><p class="soft small">6 soruluk kısa testi çöz. 5 doğru yaparsan konuyu geçersin.</p></div>'}
   <nav class="toc" aria-label="Bu konuda"><button class="chip" data-g="w">Önce dene</button>${t.parts.map((p, k) => `<button class="chip${k + 1 === was && was < t.parts.length ? ' here' : ''}" data-g="${k}">${md(p.h)}</button>`).join('')}<button class="chip" data-g="p">Cebinde kalsın</button></nav>
   ${was > 1 && was < t.parts.length && s === 'yeni' ? `<p><button class="alt" data-g="${was}">Kaldığın yerden devam et</button></p>` : ''}
   <section id="ptw"><h2>Okumadan önce dene</h2><p class="soft">Bilmesen de cevapla. Yanlış tahmin, birazdan okuyacağını daha iyi hatırlatır.</p>${t.warm.map((_, k) => `<div class="q" data-q="warm.${k}"></div>`).join('')}</section>
@@ -65,6 +66,7 @@ export function page(view, id, { C, st, rec, start, lesson, drill }) {
   view.querySelectorAll('[data-g]').forEach(b => b.onclick = () => go(b.dataset.g)); view.querySelectorAll('[data-say]').forEach(b => b.onclick = () => speak('«' + b.dataset.say + '»'));
   const io = new IntersectionObserver(x => { for (const e of x) if (e.isIntersecting && e.target.isConnected) { if (e.target.id === 'ptp') { prefs.set(K, null); if (!st.lessons['k:' + id]) rec('lesson', { id: 'k:' + id }); } else prefs.set(K, +e.target.dataset.n); } else if (!e.target.isConnected) io.disconnect(); }, { rootMargin: '-45% 0px -45% 0px' });
   view.querySelectorAll('section[data-n], #ptp').forEach(e => io.observe(e));
+  if ($('#bl')) $('#bl').onclick = () => quick(id);
   $('#te').onclick = () => start([id]); if ($('#dr')) $('#dr').onclick = () => drill(t.skills[0]); if ($('#ls')) $('#ls').onclick = () => lesson(les.id);
 }
 
@@ -85,9 +87,9 @@ export function pickTest(t, s) { // full test until it is passed; later only a f
   const P = pool(t); if (!s || s.score < E.PASS) return P.slice(0, t.test.length);
   const m = new Set(s.miss), miss = P.filter(([k]) => m.has(k)), rest = E.shuffle(P.filter(([k]) => !m.has(k)), E.hash(t.id) + s.tries * 97); return [...miss, ...rest].slice(0, 6);
 }
-export function test({ topics, st, record, done }) {
-  const Q = topics.flatMap(t => pickTest(t, st.topics[t.id]).map(([k, q]) => ({ t, k, q }))), list = topics.length > 1 ? E.shuffle(Q, E.hash(topics[0].id) + Q.length) : Q, res = [], t0 = Date.now(); let i = 0, shown = false, over = false;
-  run.open({ onClose: () => done(over) });
+export function test({ topics, st, record, done, quick }) {
+  const Q = topics.flatMap(t => (quick ? E.pickQuick(t) : pickTest(t, st.topics[t.id])).map(([k, q]) => ({ t, k, q }))), list = topics.length > 1 ? E.shuffle(Q, E.hash(topics[0].id) + Q.length) : Q, res = [], t0 = Date.now(); let i = 0, shown = false, over = false;
+  let won = true; run.open({ onClose: () => done(over, won) });
   const draw = () => {
     if (i >= list.length) return finish(); shown = false; run.setP(i / list.length); $('#clock').textContent = `${i + 1}/${list.length}`; const { t, q } = list[i];
     $('#w').innerHTML = `${topics.length > 1 ? `<p class="small soft">${esc(t.title)}</p>` : ''}<div id="qq"></div>`; $('#f').innerHTML = `<button class="alt" id="nx">Bilmiyorum</button>`; $('#nx').onclick = () => { if (shown) { i++; draw(); } else skip(); };
@@ -96,9 +98,9 @@ export function test({ topics, st, record, done }) {
   };
   const skip = () => { const { q } = list[i]; shown = true; res.push({ ...list[i], ok: false }); $('#qq').innerHTML = `<p class="stem" lang="en">${solved(q)}</p><div class="fb"><p>${md(q.why)}</p></div>`; $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = () => { i++; draw(); }; };
   const finish = () => {
-    over = true; run.setP(1); $('#clock').textContent = ''; const right = res.filter(r => r.ok).length, by = topics.map(t => { const r = res.filter(x => x.t === t), g = r.filter(x => x.ok).length; record({ id: t.id, right: g, n: r.length, miss: r.filter(x => !x.ok).map(x => x.k), ms: Date.now() - t0 }); return { t, g, n: r.length, ok: g / r.length >= E.PASS }; }), miss = res.filter(r => !r.ok);
-    $('#w').innerHTML = `<div class="score" style="margin-top:1rem"><b>${right}/${res.length}</b><p><strong>${by.every(x => x.ok) ? 'Test tuttu.' : by.some(x => x.ok) ? 'Bir kısmı tuttu.' : 'Henüz tutmadı.'}</strong><br>${topics.length > 1 ? by.map(x => `${esc(x.t.title)}: ${x.g}/${x.n}`).join('<br>') : by[0].ok ? 'Birkaç gün sonra kısa bir testle geri gelecek.' : 'Aşağıdaki yerleri oku, yarın yeniden sorulacak.'}</p></div>${miss.length ? `<section><h2>Kaçanlar</h2><div class="miss">${miss.map(({ q }) => `<div><p lang="en">${solved(q)}</p><p class="soft">${md(q.why)}</p></div>`).join('')}</div></section>` : ''}`;
-    $('#f').innerHTML = `<button class="go" id="nx">Bitir</button>`; $('#nx').onclick = run.close; shown = true; run.top();
+    over = true; run.setP(1); $('#clock').textContent = ''; const right = res.filter(r => r.ok).length, by = topics.map(t => { const r = res.filter(x => x.t === t), g = r.filter(x => x.ok).length; won = g / r.length >= E.PASS; if (!quick || won) record({ id: t.id, right: g, n: r.length, miss: r.filter(x => !x.ok).map(x => x.k), ms: Date.now() - t0, ...(quick && { skip: 1 }) }); return { t, g, n: r.length, ok: g / r.length >= E.PASS }; }), miss = res.filter(r => !r.ok);
+    $('#w').innerHTML = `<div class="score" style="margin-top:1rem"><b>${right}/${res.length}</b><p><strong>${quick ? won ? 'Konuyu geçtin.' : 'Bu konuda eksiğin var.' : by.every(x => x.ok) ? 'Test tuttu.' : by.some(x => x.ok) ? 'Bir kısmı tuttu.' : 'Henüz tutmadı.'}</strong><br>${quick ? won ? 'İki gün sonra kısa bir testle bir kez daha soracağım.' : 'Konuyu oku; sonunda 12 soruluk test var.' : topics.length > 1 ? by.map(x => `${esc(x.t.title)}: ${x.g}/${x.n}`).join('<br>') : by[0].ok ? 'Birkaç gün sonra kısa bir testle geri gelecek.' : 'Aşağıdaki yerleri oku, yarın yeniden sorulacak.'}</p></div>${miss.length ? `<section><h2>Kaçanlar</h2><div class="miss">${miss.map(({ q }) => `<div><p lang="en">${solved(q)}</p><p class="soft">${md(q.why)}</p></div>`).join('')}</div></section>` : ''}`;
+    $('#f').innerHTML = `<button class="go" id="nx">${quick && !won ? 'Konuyu oku' : 'Bitir'}</button>`; $('#nx').onclick = run.close; shown = true; run.top();
   };
   run.wire({ keys: e => { if (shown && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('#nx')?.click(); } else if (!shown) press($('#w'), e.key); } }); draw();
 }
