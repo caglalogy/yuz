@@ -78,7 +78,7 @@ export function applyEvent(st, e) {
       }
       break;
     }
-    case 'plan': if (!st.plans[d.day] || (st.plans[d.day].path || '') !== (d.path || '')) st.plans[d.day] = d; break; // first plan of the day wins, on every device, until the learner takes the other path
+    case 'plan': { const k = d.round ? `${d.day}~${d.round}` : d.day; if (!st.plans[k] || (st.plans[k].path || '') !== (d.path || '')) st.plans[k] = d; break; } // first plan of the day wins, on every device, until the learner takes the other path
     case 'vocab': st.vocab = { ...d, ts: e.ts }; break;
     case 'card': st.cards[d.w] = gradeCard(st.cards[d.w], d.g, e.ts, st.profile.examDate); break;
     case 'mock':

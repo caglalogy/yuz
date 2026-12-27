@@ -2,7 +2,7 @@ import { $, esc, rich, md, fmt, mmss, toast, dayKey, trDate, quiet, canSpeak } f
 import * as E from './engine.js';
 import * as store from './store.js';
 import * as run from './run.js';
-import { dayPlan, phaseOf, teachOrder } from './plan.js';
+import { dayPlan, phaseOf, planKey, teachOrder } from './plan.js';
 import * as topics from './topics.js';
 import * as words from './words.js';
 import * as play from './play.js';
@@ -107,11 +107,12 @@ const row = (b, i, next) => `<button class="row ${b.done ? 'done' : ''} ${next ?
 const screens = {
   bugun() {
     const sc = E.scoreEstimate(st), p = dayPlan(ctxAll()), left = Math.round((new Date(st.profile.examDate + 'T12:00') - new Date(today() + 'T12:00')) / E.DAY), nx = p.blocks.findIndex(b => !b.done), tot = p.blocks.reduce((a, b) => a + b.min, 0);
-    if (p.freeze && (!st.plans[today()] || (st.plans[today()].path || '') !== (p.freeze.path || ''))) rec('plan', p.freeze);
+    const kept = st.plans[planKey(today(), p.round)]; if (p.freeze && (!kept || (kept.path || '') !== (p.freeze.path || ''))) rec('plan', p.freeze);
     view.innerHTML = `<h1>${left > 0 ? `Sınava ${left} gün` : left === 0 ? 'Bugün sınav günü' : 'Sınav geçti'}</h1><p class="soft">${trDate(today())} · ${esc(phaseOf(left))}</p>
     <div class="sheet"><div class="score">${sc.ready ? `<b>${fmt(sc.mid)}</b><p><strong>Bugün girsen beklenen puanın.</strong><br>Büyük ihtimalle ${fmt(sc.low)} ile ${fmt(sc.high)} arası.${zero() && !st.mocks.length ? ' Alıştırmalardan hesapladım; ilk denemede netleşir.' : ''}</p>` : `<b>?</b><p><strong>Puanını henüz bilmiyoruz.</strong><br>${zero() ? 'Soru çözdükçe burada gerçekçi bir tahmin belirecek.' : 'Seviye testini bitirince burada gerçekçi bir tahmin göreceksin.'}</p>`}</div>
     <div class="dots" role="img" aria-label="Sınavın 80 sorusu: ${sc.ready ? `beklenen ${Math.round(sc.correct)} doğru` : 'henüz ölçülmedi'}">${bubbles(sc)}</div><div class="key"><span><i class="y"></i>Sağlam</span><span><i class="m"></i>Kesin değil</span><span><i></i>${sc.ready ? 'Kazanılacak' : 'Ölçülmedi'}</span></div></div>
-    <section><h2>${esc(p.title)}</h2>${p.note ? `<p class="soft" style="margin:-.4rem 0 .9rem">${esc(p.note)}</p>` : ''}<div class="list">${p.blocks.map((b, i) => row(b, i, i === nx)).join('')}</div><p class="soft small" style="margin-top:.7rem">Toplam ${fmt(Math.round(tot / 6) / 10)} saat. Sırayla git; kaçırdığın blok yarına yığılmaz, plan kendini yeniden kurar.</p>${p.title === 'Seviye testi' ? '<p class="note" style="margin-top:1.2rem;max-width:40rem"><strong>Test çözmek istemiyor musun?</strong> Konuları, kelimeleri ve soru tiplerini baştan, sırayla öğrenerek de ilerleyebilirsin. <button class="text" id="sfr" style="display:block;padding-inline:0">Sıfırdan başla</button></p>' : ''}</section>`;
+    <section id="gun"><h2>${esc(p.title)}</h2>${p.next ? `<div class="note" style="margin-bottom:1.1rem"><p><strong>${p.round ? 'Bunu da bitirdin.' : 'Bugünü bitirdin.'}</strong> Burada bırakabilirsin. Devam etmek istersen sıradaki günün konularını ve sorularını şimdi aç; yarın kaldığın yerden sürer.${p.low === undefined ? '' : p.low ? ` <strong>Yeni soruların azaldı:</strong> ${p.low} tane kaldı. Her gün öne geçersen son günlerde çözdüğün sorular yeniden gelir.` : ' <strong>Yeni soru kalmadı:</strong> çözdüğün sorular yeniden gelecek.'}</p><p style="margin-top:.8rem"><button class="go" id="nxd">Sıradaki güne geç</button></p></div>` : p.note ? `<p class="soft" style="margin:-.4rem 0 .9rem">${esc(p.note)}</p>` : ''}<div class="list">${p.blocks.map((b, i) => row(b, i, i === nx)).join('')}</div><p class="soft small" style="margin-top:.7rem">Toplam ${fmt(Math.round(tot / 6) / 10)} saat. Sırayla git; kaçırdığın blok yarına yığılmaz, plan kendini yeniden kurar.</p>${p.title === 'Seviye testi' ? '<p class="note" style="margin-top:1.2rem;max-width:40rem"><strong>Test çözmek istemiyor musun?</strong> Konuları, kelimeleri ve soru tiplerini baştan, sırayla öğrenerek de ilerleyebilirsin. <button class="text" id="sfr" style="display:block;padding-inline:0">Sıfırdan başla</button></p>' : ''}</section>`;
+    if ($('#nxd')) $('#nxd').onclick = e => { e.target.disabled = true; rec('plan', dayPlan({ ...ctxAll(), round: p.round + 1 }).freeze).then(() => { render(); $('#gun').scrollIntoView(); }); };
     if ($('#sfr')) $('#sfr').onclick = () => rec('profile', { path: 'sifir' }).then(() => { toast('Artık sıfırdan ilerliyorsun. Hesap sayfasından geri dönebilirsin.'); render(); scrollTo(0, 0); });
     view.querySelectorAll('[data-b]').forEach(e => e.onclick = () => { const b = p.blocks[+e.dataset.b]; actions[b.go](b.arg ?? b); });
   },
