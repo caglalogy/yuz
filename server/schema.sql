@@ -24,6 +24,7 @@ grant select, insert, delete on public.events to authenticated;
 create schema if not exists private;
 revoke all on schema private from public;
 create table if not exists private.invite (code text primary key);
+alter table private.invite enable row level security;
 create or replace function private.check_invite() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin

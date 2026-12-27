@@ -42,13 +42,20 @@ async function setSession(j) {
   session = j?.access_token ? { access_token: j.access_token, refresh_token: j.refresh_token, exp: Date.now() + (j.expires_in - 60) * 1000, user: { id: j.user.id, email: j.user.email, name: j.user.user_metadata?.name } } : null;
   LS.set('yuz.session', session); await open();
 }
+// work done before there was an account moves into it once, so the next person on this device does not inherit it
+async function adopt(local) {
+  if (!local.length) return;
+  await importEvents(local);
+  const r = indexedDB.open('yuz-local', 1); const d = await req(r); const t = d.transaction('events', 'readwrite'); t.objectStore('events').clear();
+  await new Promise((ok, no) => { t.oncomplete = ok; t.onerror = no; }); d.close();
+}
 export async function signUp(name, email, password, invite) {
   const local = await allEvents();
   const j = await call('/auth/v1/signup', { method: 'POST', auth: false, body: { email, password, data: { name, invite } } });
   if (!j.access_token) return { confirm: true };
-  await setSession(j); if (local.length) await importEvents(local); await sync(); return {};
+  await setSession(j); await adopt(local); await sync(); return {};
 }
-export async function signIn(email, password) { await setSession(await call('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email, password } })); await sync(); }
+export async function signIn(email, password, keep) { const local = keep ? await allEvents() : []; await setSession(await call('/auth/v1/token?grant_type=password', { method: 'POST', auth: false, body: { email, password } })); await adopt(local); await sync(); }
 export async function signOut() { try { await sync(); } catch { } try { await call('/auth/v1/logout?scope=local', { method: 'POST' }); } catch { } await setSession(null); }
 export async function changePassword(password) { await fresh(); await call('/auth/v1/user', { method: 'PUT', body: { password } }); }
 async function fresh() {
