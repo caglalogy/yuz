@@ -175,4 +175,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function boot() { render(); store.sync(); }
 try { await Promise.all([loadContent(), reload()]); boot(); navigator.storage?.persist?.(); }
 catch (e) { console.error(e); view.innerHTML = '<p class="wait">Açılamadı. İnternetini kontrol edip sayfayı yenile.</p>'; }
-if (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw')) navigator.serviceWorker?.register('sw.js').catch(() => { });
+// a new release reaches an installed phone by itself, but never in the middle of a question or a form
+if (navigator.serviceWorker && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
+  const sw = navigator.serviceWorker; let had = !!sw.controller, stale = false;
+  const swap = () => { if (stale && $('#run').hidden && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) && ![...document.querySelectorAll('#view input:not([type=checkbox]):not([type=date]), #view textarea')].some(i => i.value !== i.defaultValue)) location.reload(); };
+  sw.addEventListener('controllerchange', () => { stale = had; had = true; swap(); }); // the very first one is only the install
+  sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { swap(); r.update().catch(() => { }); } })).catch(() => { });
+  addEventListener('hashchange', swap);
+}
