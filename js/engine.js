@@ -43,7 +43,7 @@ export function skillStatus(s) {
 
 const WEIGHT = { diag: 1, verify: 1, mock: 2, prova: 1.5, drill: .6, review: 0 };
 
-export const newState = () => ({
+export const newState = () => ({ added: {},
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
   topics: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
   answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
@@ -90,6 +90,7 @@ export function applyEvent(st, e) {
       break;
     case 'why': st.why[d.item] = d.r; break; // the learner's own reason for a mistake
     case 'lesson': st.lessons[d.id] = e.ts; break;
+    case 'add': if (d.on) st.added[d.w] = { ts: e.ts, ...(d.c && { c: d.c }) }; else delete st.added[d.w]; break; // a word tapped in a text; c: its own card when the deck does not have it
     case 'topic': st.topics[d.id] = gradeTopic(st.topics[d.id], d, e.ts, st.profile.examDate); break;
     case 'feed': { // the swipe game: remembered so that cards rotate and shaky words come up sooner, never used as proof of knowledge
       const f = st.feed, k = f.days[startOfDay(e.ts)] ||= { n: 0, right: 0 }; f.n++; k.n++; if (d.ok) { f.right++; k.right++; f.best = Math.max(f.best, ++f.run); } else f.run = 0;

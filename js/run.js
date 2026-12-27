@@ -1,5 +1,5 @@
 // Full-screen work surfaces: questions, cards, lessons, vocabulary check, answer sheet.
-import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, quiet, canSpeak } from './ui.js';
+import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, quiet, canSpeak, around } from './ui.js';
 import * as E from './engine.js';
 import { prefs } from './store.js';
 const L = 'ABCDE', root = () => $('#run');
@@ -33,7 +33,7 @@ function insert(q, o, P) { // show the chosen option inside the gap
 const WHY = [['kelime', 'Kelimeyi bilmiyordum'], ['kural', 'Kuralı bilmiyordum'], ['mantik', 'Bağlantıyı kaçırdım'], ['iki', 'İki şıkta kaldım'], ['dikkat', 'Dikkatsizlik']];
 export const WHYS = Object.fromEntries(WHY);
 // items: question objects; feedback: show the explanation after each; record(answer) stores the event
-export function questions({ items, passages, feedback, ctx, seed, record, why, hint, done, review, total = items.length, offset = 0 }) {
+export function questions({ items, passages, feedback, ctx, seed, record, why, hint, tap, done, review, total = items.length, offset = 0 }) {
   let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [];
   open({ onClose: () => done(res, false) }); cleanup = () => clearInterval(iv);
   iv = setInterval(() => { if (!shown && t0) $('#clock').textContent = mmss((Date.now() - t0) / 1000); }, 500);
@@ -47,9 +47,11 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     if (q.gap) insert(q, null, P);
     if (review) { // look back at an exam: everything is already answered
       shown = true; const o = review[q.id]; explain(q, o); $('#fb').innerHTML = `<div class="fb"><h2>${o === q.ans ? 'Doğru yaptın, ama emin değildin.' : o < 0 || o === undefined ? 'Boş bırakmıştın.' : 'Yanlış yapmıştın.'}</h2><p>${rich(q.why)}</p></div>`;
-      $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = () => { i++; draw(); };
+      ready(q);
     }
   };
+  // answered: the text is no longer a test, so every word in it may be looked up
+  const ready = q => { $('#f').innerHTML = `${tap ? '<div id="gl" aria-live="polite"><p class="ask">Bilmediğin kelimeye dokun, Türkçesini gör.</p></div>' : ''}<button class="go" id="nx">Devam</button>`; $('#nx').onclick = () => { $('#w').onclick = null; i++; draw(); }; tap?.($('#w'), $('#gl'), q.pass); };
   const choose = b => {
     if (shown) return; const q = items[i], first = !sel; sel = b; $('#w').querySelectorAll('.opt').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
     insert(q, +b.dataset.o, passages[q.pass]);
@@ -70,10 +72,10 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     const head = ok ? (conf === 2 ? 'Doğru.' : conf === 1 ? 'Doğru, ama emin değildin. Tekrar gelecek.' : 'Şansla doğru. Bilgi saymıyorum, tekrar gelecek.') : conf === 2 ? 'Yanlış. Emindin, yani burada yanlış bir bilgi var.' : 'Yanlış.';
     $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}<p>${rich(q.why)}</p>${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}</div>`;
     $('#fb').querySelectorAll('[data-w]').forEach(b => b.onclick = () => { why(q.id, b.dataset.w); $('#fb').querySelectorAll('[data-w]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
-    $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = () => { i++; draw(); }; const pin = $('.pass.box'); $('#fb').style.scrollMarginTop = pin && getComputedStyle(pin).position === 'sticky' && !matchMedia('(min-width:60rem)').matches ? pin.offsetHeight + 'px' : ''; $('#fb').scrollIntoView({ block: q.pass ? 'start' : 'nearest', behavior: 'smooth' });
+    ready(q); const pin = $('.pass.box'); $('#fb').style.scrollMarginTop = pin && getComputedStyle(pin).position === 'sticky' && !matchMedia('(min-width:60rem)').matches ? pin.offsetHeight + 'px' : ''; $('#fb').scrollIntoView({ block: q.pass ? 'start' : 'nearest', behavior: 'smooth' });
   };
   const explain = (q, o) => {
-    $('#w').querySelectorAll('.opt').forEach(b => { const k = +b.dataset.o; b.disabled = true; b.classList.remove('on'); if (k === q.ans) b.classList.add('right'); else if (k === o) b.classList.add('wrong'); else b.style.opacity = .75; const y = q.trap?.[k]; if (y && k !== q.ans) b.querySelector('span').insertAdjacentHTML('beforeend', `<small lang="tr">${esc(y)}</small>`); });
+    $('#w').querySelectorAll('.opt').forEach(b => { const k = +b.dataset.o; b.classList.remove('on'); if (k === q.ans) b.classList.add('right'); else if (k === o) b.classList.add('wrong'); else b.style.opacity = .75; const y = q.trap?.[k]; if (y && k !== q.ans) b.querySelector('span').insertAdjacentHTML('beforeend', `<small lang="tr">${esc(y)}</small>`); const d = document.createElement('div'); d.className = b.className; d.style.opacity = b.style.opacity; d.append(...b.childNodes); if (k === q.ans || k === o) d.setAttribute('aria-label', k === q.ans ? 'Doğru şık' : 'Senin seçtiğin, yanlış'), d.setAttribute('role', 'group'); b.replaceWith(d); /* a disabled button swallows taps on its words */ });
     const st = $('#stem'), P = q.pass && passages[q.pass];
     if (q.sec === 'bozan') st.innerHTML = lit(q.stem, q.clue).replace(new RegExp(`(\\(${q.opts[q.ans]}\\)[\\s\\S]*?)(?=\\((?:I|II|III|IV|V)\\)|$)`), '<del>$1</del>');
     else if (q.gap) { insert(q, q.ans, P); mark($('#pt'), q.clue); }
@@ -82,7 +84,7 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
   const mark = (el, clue = []) => { const x = document.createElement('i'); let h = el.innerHTML; for (const c of clue) { x.innerHTML = rich(c); const k = x.innerHTML; /* same quote marks as the page */ if (h.includes(k)) h = h.replace(k, () => '<mark>' + k + '</mark>'); } el.innerHTML = h; };
   const finish = () => { clearInterval(iv); closing = () => done(res, true); close(); };
   onKey = e => {
-    if (shown) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#nx')?.click(); } return; }
+    if (shown) { if (e.key === 'Enter' || e.key === ' ') { if (e.target.closest('#gl button')) return; e.preventDefault(); $('#nx')?.click(); } else if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); $('#gl')?.step?.(e.key === 'ArrowRight' ? 1 : -1); } return; }
     const k = L.indexOf(e.key.toUpperCase()); if (k >= 0) { $('#o' + k)?.click(); return; }
     if ($('#c2') && '123'.includes(e.key)) commit(+e.key - 1); else if ($('#c2') && e.key === 'Enter') { e.preventDefault(); commit(2); }
   };
@@ -121,16 +123,16 @@ export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
   const fr = new Set(fresh), pend = {}, all = Object.values(words); let q = [], n = 0, miss = 0, cur, step = 'ask', right;
   { const f = [...fresh], d = [...queue]; let k = 0; while (d.length || f.length) { if (d.length) q.push(d.shift()); if ((++k % 2 === 0 || !d.length) && f.length) q.push(f.shift()); } }
   open({ onClose: () => done(n, miss) });
-  const forms = w => { const i = w.ex.search(new RegExp('(?<![\\p{L}-])' + w.form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}-])', 'u')), k = i < 0 ? w.ex.indexOf(w.form) : i; return [w.ex.slice(0, k), w.form, w.ex.slice(k + w.form.length)].map(esc); };
-  const isGap = w => w.pos === 'edatlı yapı' || w.pos === 'bağlaç' || (boxes(w.w) || 0) >= 2 || pend[w.w] === 1;
-  const others = (w, seed) => E.shuffle(all.filter(x => x.w !== w.w && x.pos === w.pos && !x.syn.some(y => w.syn.includes(y) || y === w.w) && !w.syn.includes(x.w) && !x.tr.split(/, ?/).some(t => w.tr.includes(t))), seed).slice(0, 3);
+  const forms = around;
+  const isGap = w => w.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(w.pos) || (boxes(w.w) || 0) >= 2 || pend[w.w] === 1); // a word added from a text has no wrong options of its own
+  const others = (w, seed) => { const ok = all.filter(x => x.w !== w.w && !x.syn.some(y => w.syn.includes(y) || y === w.w) && !w.syn.includes(x.w) && !x.tr.split(/[,;] ?/).some(t => w.tr.includes(t))), same = ok.filter(x => x.pos === w.pos); return E.shuffle(same.length > 8 ? same : ok, seed).slice(0, 3); };
   const draw = () => {
     if (miss >= maxMiss) q = q.filter(x => !fr.has(x) || boxes(x) !== undefined || pend[x] !== undefined);
     cur = q.shift(); if (!cur) { closing = () => done(n, miss); return close(); }
     step = 'ask'; setP(n / (n + q.length + 1)); $('#clock').textContent = q.length + 1;
     const w = words[cur], g = isGap(w), sd = E.hash(cur) + n, [a, , c] = forms(w), F = [a, 'x', c];
     const opts = E.shuffle(g ? [[w.form, 1], ...w.d.map(x => [x, 0])] : [[w.tr, 1], ...others(w, sd).map(x => [x.tr, 0])], sd); right = opts.findIndex(o => o[1]);
-    $('#w').innerHTML = `<div class="word">${g ? `<p class="stem ex" lang="en" id="ex">${F[0]}<b>____</b>${F[2]}</p>` : `<p class="soft small">${esc(w.pos)}</p><p class="w" lang="en">${esc(w.w)}</p><p class="ex" lang="en">${a}<b>${esc(w.form)}</b>${c}</p>`}<div class="opts">${opts.map((o, k) => `<button class="opt" id="o${k}" data-k="${k}"><i>${L[k]}</i><span lang="${g ? 'en' : 'tr'}">${esc(o[0])}</span></button>`).join('')}</div><div id="bk" aria-live="polite"></div></div>`;
+    $('#w').innerHTML = `<div class="word">${g ? `<p class="stem ex" lang="en" id="ex">${F[0]}<b>____</b>${F[2]}</p>${w.pos === 'kelime eşi' ? `<p class="soft small">${esc(w.tr)}</p>` : ''}` : `<p class="soft small">${esc(w.pos)}</p><p class="w" lang="en">${esc(w.w)}</p>${w.ex ? `<p class="ex" lang="en">${a}<b>${esc(w.form)}</b>${c}</p>` : ''}`}<div class="opts">${opts.map((o, k) => `<button class="opt" id="o${k}" data-k="${k}"><i>${L[k]}</i><span lang="${g ? 'en' : 'tr'}">${esc(o[0])}</span></button>`).join('')}</div><div id="bk" aria-live="polite"></div></div>`;
     $('#f').innerHTML = `<button class="alt" id="dk">Bilmiyorum</button>`; $('#dk').onclick = () => answer(-1);
     $('#w').querySelectorAll('.opt').forEach(b => b.onclick = () => answer(+b.dataset.k)); top();
   };
@@ -138,7 +140,7 @@ export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
     if (step !== 'ask') return; step = 'back'; const w = words[cur], ok = k === right, isNew = boxes(cur) === undefined && pend[cur] === undefined;
     $('#w').querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; if (j === right) b.classList.add('right'); else if (j === k) b.classList.add('wrong'); else b.hidden = true; });
     const [a, m, c] = forms(w); if ($('#ex')) $('#ex').innerHTML = `${a}<b>${m}</b>${c}`;
-    $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
+    $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${w.alt?.length ? `<p class="soft" style="margin-top:.2rem">Bunlarla da olur: <span lang="en">${esc(w.alt.join(', '))}</span></p>` : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
     if ($('#sy')) $('#sy').onclick = e => { e.stopPropagation(); speak('«' + w.w + '»'); };
     if (!ok) { if (isNew) miss++; if (pend[cur] === undefined) record(cur, 0); pend[cur] = 0; again(5); } // missed: two spaced right answers today, then tomorrow
     else if (pend[cur] === 0) { pend[cur] = 1; again(12); }

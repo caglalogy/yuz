@@ -3,7 +3,7 @@ import * as E from '../js/engine.js'; import { dayPlan, phaseOf } from '../js/pl
 const load = n => JSON.parse(fs.readFileSync(new URL('../data/' + n + '.json', import.meta.url)));
 const C = Object.fromEntries(['items', 'passages', 'words', 'vocab', 'skills', 'lessons', 'mocks'].map(n => [n, load(n)])); C.bank = C.items.filter(i => i.set === 'bank'); C.topics = load('topics').list; C.byId = Object.fromEntries(C.items.map(i => [i.id, i]));
 C.diag = [1, 2, 3, 4, 5].map(n => C.items.filter(i => i.set === 'diag' && i.ses === n));
-const ACTS = ['diag', 'vocab', 'verify', 'cards', 'drill', 'errors', 'lesson', 'mock', 'prova', 'tick', 'go', 'link', 'topic', 'topicReview'];
+const ACTS = ['diag', 'vocab', 'verify', 'cards', 'drill', 'errors', 'lesson', 'mock', 'prova', 'tick', 'go', 'link', 'topic', 'topicReview', 'patterns'];
 // walks a whole preparation with a learner of a given strength
 export function simulate({ hours = 4, booklets = true, skill = .6, log } = {}) {
   let st = E.newState(), n = 0, now; const rec = (kind, data) => E.applyEvent(st, { id: 'e' + ++n, ts: now += 1000, kind, data }), days = [];
@@ -23,7 +23,8 @@ export function simulate({ hours = 4, booklets = true, skill = .6, log } = {}) {
       if (b.go === 'diag') C.diag[b.arg - 1].forEach(q => answer(q, 'diag')); else if (b.go === 'vocab') rec('vocab', { known: .7, no: [] });
       else if (b.go === 'drill') E.pickItems(C.bank, st, { sec: b.sec, skill: b.skill, n: b.n }).forEach(q => answer(q, 'drill'));
       else if (b.go === 'errors') E.dueErrors(st, now).slice(0, 25).forEach(id => answer(C.byId[id], 'review'));
-      else if (b.go === 'cards') { E.dueCards(st, now).forEach(w => rec('card', { w, g: E.rnd(n) < .85 ? 2 : 0 })); C.words.filter(w => !st.cards[w.w]).slice(0, b.fresh || 0).forEach(w => rec('card', { w: w.w, g: 2 })); }
+      else if (b.go === 'patterns') { const l = C.words.filter(w => w.g && !st.cards[w.w]).slice(0, b.fresh); assert.equal(l.length, b.fresh, 'as many patterns as promised'); l.forEach(w => rec('card', { w: w.w, g: 2 })); }
+      else if (b.go === 'cards') { E.dueCards(st, now).forEach(w => rec('card', { w, g: E.rnd(n) < .85 ? 2 : 0 })); C.words.filter(w => !st.cards[w.w] && !w.g).slice(0, b.fresh || 0).forEach(w => rec('card', { w: w.w, g: 2 })); }
       else if (b.go === 'lesson') rec('lesson', { id: b.les }); else if (b.go === 'topic') { assert.ok(C.topics.some(t => t.id === b.topic)); rec('topic', { id: b.topic, right: E.rnd(n) < .7 ? 11 : 7, n: 12, miss: [] }); } else if (b.go === 'topicReview') E.dueTopics(st, now).slice(0, 3).forEach(id => rec('topic', { id, right: 5, n: 6, miss: [] })); else if (b.go === 'mock' || b.go === 'prova') rec('mock', { mock: b.mock || b.set, right: 60 });
       if (b.go !== 'diag' && b.go !== 'vocab') rec('block', { day: today, id: b.id, done: true, min: b.min });
     }

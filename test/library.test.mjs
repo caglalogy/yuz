@@ -36,10 +36,10 @@ test('the plan offers the needed topic first and moves on when it passed', () =>
 
 test('every matching round has exactly one solution', async () => {
   globalThis.document = { querySelector: () => null, addEventListener() {} }; globalThis.addEventListener = () => {}; globalThis.localStorage = { getItem: () => null, setItem() {} };
-  const { pairs } = await import('../js/play.js'), C = { words: W }, st = E.newState(), H = new Map(W.map(w => [w.w, w]));
-  for (const m of ['es', 'zit', 'tr', 'edat']) { const skip = new Set(); for (let s = 0; s < 60; s++) {
+  const { pairs } = await import('../js/play.js'), C = { words: W, deck: W }, st = E.newState(), H = new Map(W.map(w => [w.w, w]));
+  for (const m of ['es', 'zit', 'tr', 'edat', 'kes']) { const skip = new Set(); for (let s = 0; s < 60; s++) {
     if (s % 6 === 0) skip.clear(); const P = pairs(C, st, m, 5, s * 131 + 7, skip); P.forEach(p => skip.add(p.w.w)); assert.equal(P.length, 5, m); assert.equal(new Set(P.flatMap(p => [p.a, p.b])).size, 10, m);
-    for (const x of P) for (const y of P) if (x !== y) assert.ok(m === 'edat' ? !H.has(x.a + ' ' + y.b) : m === 'zit' ? !x.w.ant.includes(y.b) : ![x.w.s, ...x.w.syn].includes(y.b), `${m}: ${y.b} fits exactly one word, not ${x.a} and ${y.a}`);
+    for (const x of P) for (const y of P) if (x !== y) assert.ok(m === 'edat' || m === 'kes' ? !H.has(x.a + ' ' + y.b) && !y.w.alt?.includes(x.a) : m === 'zit' ? !x.w.ant.includes(y.b) : ![x.w.s, ...x.w.syn].includes(y.b), `${m}: ${y.b} fits exactly one word, not ${x.a} and ${y.a}`);
   } }
 });
 
@@ -58,4 +58,19 @@ test('game cards are sound', () => {
 test('synonyms and antonyms never contradict each other', () => {
   assert.ok(W.filter(w => w.s).length > 900); assert.ok(W.filter(w => w.ant).length > 350);
   for (const w of W) { assert.notEqual(w.s, w.w); for (const a of w.ant || []) assert.ok(a !== w.s && a !== w.w && !w.syn.includes(a), w.w + ' / ' + a); }
+});
+test('phrasal verbs and word partners: every group is taught, every round mixes several', async () => {
+  const { order } = await import('../js/kalip.js'), K = load('kalip'), C = { kalip: K, deck: W, base: Object.fromEntries(W.map(w => [w.w, w])) }, l = order(C);
+  assert.equal(l.length, W.filter(w => w.g).length); assert.equal(new Set(l).size, l.length); assert.ok(l.length > 230);
+  for (const g of K) { assert.ok(g.name && g.idea && g.w.length >= 6, g.id); for (const w of g.w) assert.equal(C.base[w].g, g.id); }
+  for (let i = 0; i + 12 <= l.length * .7; i += 12) assert.ok(new Set(l.slice(i, i + 12).map(w => w.g)).size >= 4, 'round ' + i / 12);
+  for (const w of l.filter(w => w.pos === 'kelime eşi')) { assert.equal(w.ex.split(/[^\p{L}-]+/u).filter(x => x === w.form).length, 1, w.w); assert.equal(new Set([w.form, ...w.d]).size, 5, w.w); assert.ok(!w.alt?.some(a => w.d.some(d => d === a)), w.w + ': a wrong option that is also right'); }
+});
+test('every word of every text opens', () => {
+  const G = load('gloss'), P = load('passages'), I = load('items'), TR = /[çğıöşüÇĞİÖŞÜ]/; return import('../js/gloss.js').then(({ dictionary, tokens }) => {
+    const d = dictionary({ deck: W }, G), miss = new Map(), see = (t, p) => { const T = tokens(t.replace(/\[\[|\]\]/g, '')); T.forEach((w, i) => { const r = d.look(T, i, p); if (!r.word && !r.group) miss.set(w, (miss.get(w) || 0) + 1); else for (const x of [r.word, r.group]) if (x) assert.ok(x.h && x.pos && x.tr, w); }); };
+    for (const id in P) { assert.ok(G.p[id], id + ' was read'); see(P[id].text, G.p[id]); for (const [s] of G.p[id].ph) assert.ok(P[id].text.replace(/’/g, "'").includes(s.replace(/’/g, "'")), id + ': ' + s); }
+    for (const q of I) { if (q.stem && !TR.test(q.stem)) see(q.stem); for (const o of q.opts) if (!TR.test(o)) see(o); }
+    const odd = [...miss.keys()].filter(w => w.length > 1); assert.ok(odd.length < 260, 'only names stay without a meaning: ' + odd.length);
+  });
 });

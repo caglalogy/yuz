@@ -179,3 +179,8 @@ a.row{color:inherit;text-decoration:none}a.row:hover .t{color:var(--pink)}
 @keyframes no{25%{transform:translateX(-7px)}50%{transform:translateX(6px)}75%{transform:translateX(-4px)}}
 #toast{position:fixed;inset:auto 1rem calc(6rem + env(safe-area-inset-bottom));z-index:20;margin-inline:auto;width:fit-content;max-width:calc(100vw - 2rem);background:var(--lead);color:var(--bg);border-radius:.7rem;padding:.6rem 1rem;opacity:0;pointer-events:none;transition:opacity .2s}#toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* looking words up in an answered question */
+.tap .t{cursor:pointer;padding:.35em .08em;margin:0 -.08em;border-radius:.25rem}@media(hover:hover){.tap .t:hover{background:var(--wash)}}.tap .t.on{background:var(--lead);color:var(--bg)}
+#gl{flex:1 0 100%;display:flex;align-items:center;gap:.4rem .8rem;min-height:2.6rem}#gl .gw{flex:1;min-width:0;line-height:1.4}#gl .gw b{font-size:1.1rem}#gl .gt{font-weight:600}#gl button{flex:none}#gl .gw .text{padding:.1rem .35rem;min-block-size:0;vertical-align:middle}#gl svg{width:1.2rem;height:1.2rem;display:block}#ga{max-width:9.5rem;line-height:1.25}#ga[aria-pressed=true]{background:var(--lead);color:var(--bg)}
+/* phrasal verbs and partners */
+.kg{border-bottom:1px solid var(--line);max-width:44rem}.kg summary{display:flex;gap:.8rem;align-items:baseline;padding:.85rem .2rem;cursor:pointer}.kg .t{font-weight:680;flex:1}.kg summary .n{color:var(--soft);font-variant-numeric:tabular-nums;font-size:.9rem}.kg .idea{background:var(--wash);border-radius:.7rem;padding:.7rem .9rem;margin-bottom:.4rem}.kg .idea i{font-style:normal;font-weight:650;color:var(--pink)}.kg>.alt{margin:.8rem 0 1.2rem}

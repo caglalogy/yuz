@@ -41,7 +41,11 @@ export function dayPlan(x) {
   }
   const pr = priorities(st, now), T = Object.fromEntries(pr.map(s => [s.id, s])), tip = id => C.lessons.find(l => l.kind === 'tip' && l.sec === id && !st.lessons[l.id]);
   const lose = id => `${SEC[id].n} sorudan yaklaşık ${Math.max(1, Math.round(T[id].lost))} tanesi risk altında`;
-  const fresh = st.plans[today]?.fresh ?? Math.max(0, Math.min(Math.round(45 * k), Math.ceil(C.words.filter(w => !st.cards[w.w]).length / Math.max(1, left - 5)))), newOk = left > 5;
+  const unseen = C.words.filter(w => !st.cards[w.w]), pat = unseen.filter(w => w.g).length, room = Math.max(0, Math.min(Math.round(45 * k), Math.ceil(unseen.length / Math.max(1, left - 5)))), newOk = left > 5;
+  // phrasal verbs and word partners have a round of their own; they take their places from the same daily 45, never on top of it
+  const kal = st.plans[today] ? st.plans[today].kal || 0 : Math.min(Math.round(15 * k), pat, room), fresh = st.plans[today]?.fresh ?? room - kal;
+
+  const patterns = { id: 'kal', title: 'Öbek fiil ve kelime eşi', sub: `${kal} yeni kalıp, cümlede boşluk doldurarak`, min: 15, go: 'patterns', fresh: kal, drop: 5 };
 
   // 2. last days
   if (left === 1) { add({ id: 'k1', title: 'Hafif kelime tekrarı', sub: 'Yeni kelime yok, sadece bekleyen kartlar.', min: 30, go: 'cards', fresh: 0 }); add({ id: 'loj', title: 'Yarını hazırla', sub: 'Kimlik, sınava giriş belgesi, etiketsiz şeffaf şişede su, yol süresi. Akşam çalışma yok, erken uyu.', min: 15, go: 'tick' }); return { title: 'Bugün dinlen', note: 'Son gün öğrenilen az, kaybedilen uyku çoktur.', blocks: B }; }
@@ -52,7 +56,8 @@ export function dayPlan(x) {
     add({ id: 'k1', title: 'Isınma: kelime', sub: 'Bekleyen kartlar', min: 15 * Math.min(1, k), go: 'cards', fresh: 0 });
     const nm = m[2] && (m[1] === 'mock' ? C.mocks.find(q => q.id === m[2])?.name : 'Özgün prova ' + m[2].slice(5));
     add({ id: 'deneme', title: 'Tam deneme' + (nm ? ': ' + nm : ''), sub: 'Mümkünse gerçek sınav saatinde, 13.45\'te başla. Tek oturum, kalem kâğıt yok, 180 dakika.', min: 180, go: m[1] || 'tick', mock: m[2], set: m[2] });
-    if (H >= 225) add({ id: 'k2', title: 'Akşam: kelime', sub: 'Yeni kelimeler ve bekleyenler', min: 40, go: 'cards', fresh: newOk ? Math.round(fresh * .6) : 0 });
+    const pt = H >= 225 && newOk && kal > 0; if (pt || done('kal')) add(patterns);
+    if (H >= 225) add({ id: 'k2', title: 'Akşam: kelime', sub: 'Yeni kelimeler ve bekleyenler', min: pt ? 25 : 40, go: 'cards', fresh: newOk ? Math.round(fresh * .6) : 0 });
     return { title: 'Deneme günü', note: 'Analiz yarın. Bugün sonucu gör, üzerinde durma.', blocks: B };
   }
 
@@ -78,6 +83,7 @@ export function dayPlan(x) {
     const n = Math.max(4, Math.round((i ? 30 : 40) * k * 60 / (SEC[s].sec + 35))); add({ id: 's-' + s, title: SEC[s].name, sub: lose(s) + `. ${n} soru, açıklamalı.`, min: (i ? 30 : 40) * k, go: 'drill', sec: s, n, drop: s === 'okuma' ? 9 : [8, 7, 1][i] });
   };
   section(main, 0); section(second, 1);
+  if (newOk && kal || done('kal')) add(patterns);
   let topic; const gs = F?.gs || weakG.slice(0, 2).map(g => g[0]);
   const basic = F ? ['gramer', 'kelime'].find(s => F.ids.includes('t-' + s)) : ['gramer', 'kelime'].find(tip); if (basic) { const t = C.lessons.find(l => l.kind === 'tip' && l.sec === basic); add({ id: 't-' + basic, title: SEC[basic].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id }); }
   if (gs.length) { const g = gs[0], tp = F ? (C.topics || []).find(t => t.id === F.topic) : topicFor(st, C, g), l = C.lessons.find(l => l.skill === g || l.skills?.includes(g)); if (tp) { topic = tp.id; add({ id: 'l-' + g, title: 'Konu: ' + tp.title, sub: 'Oku, arada dene, sonunda 12 soruluk testi çöz', min: tp.min, go: 'topic', topic: tp.id }); } else if (l && (!st.lessons[l.id] || done('l-' + g))) add({ id: 'l-' + g, title: l.title, sub: 'Kısa konu anlatımı', min: l.min, go: 'lesson', les: l.id }); add({ id: 'g-' + g, title: 'Dil bilgisi: ' + C.skills[g].name, sub: '9 soru, en zayıf konun', min: 20 * k, go: 'drill', skill: g, n: 9 }); if (gs[1] && k >= 1) add({ id: 'g-' + gs[1], title: 'Dil bilgisi: ' + C.skills[gs[1]].name, sub: '9 soru', min: 15, go: 'drill', skill: gs[1], n: 9, drop: 2 }); }
@@ -87,6 +93,9 @@ export function dayPlan(x) {
   add({ id: 'k2', title: 'Akşam: kelime', sub: newOk ? `${Math.floor(fresh * .6)} yeni kelime. Akşam öğrenip sabah tekrar etmek daha kalıcı.` : 'Sadece bekleyen kartlar', min: 30 * k, go: 'cards', fresh: newOk ? Math.floor(fresh * .6) : 0 });
   const sum = () => B.reduce((t, b) => t + b.min, 0), last = B.pop();
   if (F ? F.ids.includes('s-' + third) : sum() + last.min + 30 * k <= H * 1.08) section(third, 2); B.push(last);
-  if (F) B.splice(0, B.length, ...B.filter(b => b.done || F.ids.includes(b.id))); else while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
-  return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, main, second, third, gs, fresh, topic, ids: B.map(b => b.id) } };
+  const cut = [];
+  if (F) B.splice(0, B.length, ...B.filter(b => b.done || F.ids.includes(b.id))); else while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); if (!/^[st]-/.test(B[i].id)) cut.push(B[i]); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
+  // dropping a long block may leave room for a short one that went before it
+  for (const c of cut.sort((a, b) => b.drop - a.drop)) if (sum() + c.min <= H * 1.08) B.splice(B.length - 1, 0, c);
+  return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, main, second, third, gs, fresh, kal, topic, ids: B.map(b => b.id) } };
 }
