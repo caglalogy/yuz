@@ -1,5 +1,5 @@
 // The playful side: a full-screen feed to scroll instead of social media, and a matching board.
-import { $, esc, rich, md, mmss, ICON, speak, canSpeak } from './ui.js';
+import { $, esc, rich, md, mmss, ICON, speak, quiet, canSpeak } from './ui.js';
 import * as E from './engine.js';
 import * as run from './run.js';
 const L = 'ABCD', toks = s => s.toLowerCase().split(/[,;/()]| ve | veya /).map(x => x.trim()).filter(x => x.length > 2);
@@ -107,6 +107,6 @@ export function feed({ C, st, rec, topic, plan, done }) {
   };
   const fill = () => { const at = Math.round(body.scrollTop / Math.max(1, body.clientHeight)); while (made < at + 4) { const k = again.findIndex(x => x.at <= made); add(k >= 0 ? again.splice(k, 1)[0].c : next()); } };
   const step = d => { const H = body.clientHeight, i = Math.round(body.scrollTop / H) + d; body.children[Math.max(0, i)]?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
-  body.addEventListener('scroll', fill, { passive: true }); strip(); fill(); body.children[0].focus({ preventScroll: true });
+  let seen = 0; body.addEventListener('scroll', () => { const at = Math.round(body.scrollTop / Math.max(1, body.clientHeight)); if (at !== seen) { seen = at; quiet(); } fill(); }, { passive: true }); strip(); fill(); body.children[0].focus({ preventScroll: true });
   run.wire({ keys: e => { const s = body.children[Math.round(body.scrollTop / body.clientHeight)]; if (/^(ArrowDown| |Enter|PageDown)$/.test(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); step(1); } else if (/^(ArrowUp|PageUp)$/.test(e.key)) { e.preventDefault(); step(-1); } else { const k = L.indexOf(e.key.toUpperCase()), n = k >= 0 ? k : '1234'.indexOf(e.key); if (n >= 0) s?.querySelectorAll('.an button:not(:disabled), .pc:not(:disabled)')[n]?.click(); } } });
 }

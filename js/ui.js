@@ -38,16 +38,18 @@ const synth = globalThis.speechSynthesis; let voices = [];
 const load = () => voices = synth?.getVoices() || []; load(); synth?.addEventListener?.('voiceschanged', load);
 const pick = l => { const v = voices.filter(v => v.lang.replace('_', '-').startsWith(l)); const good = /premium|enhanced|siri|gelişmiş|daniel|serena|kate|samantha|yelda|google/i; return v.find(x => good.test(x.name)) || v[0]; };
 export const canSpeak = !!synth;
+// one voice at a time: whatever replaces or leaves the page silences it, including the parts still waiting in line
+let turn = 0; export const quiet = () => { turn++; synth?.cancel(); };
 export function speak(text, { lang = 'tr', rate = 1, done } = {}) {
   if (!synth) { done?.(false); return () => { }; }
-  synth.cancel(); let alive = true;
+  quiet(); const mine = turn;
   const parts = text.split(/«(.+?)»/).map((t, i) => [t.trim(), i % 2 ? 'en' : lang]).filter(p => /[\p{L}\p{N}]/u.test(p[0]));
   const next = i => {
-    if (!alive) return; if (i >= parts.length) { done?.(true); return; }
+    if (mine !== turn) return; if (i >= parts.length) { done?.(true); return; }
     const u = new SpeechSynthesisUtterance(parts[i][0]), v = pick(parts[i][1] === 'en' ? 'en-GB' : 'tr') || pick(parts[i][1]);
     u.lang = parts[i][1] === 'en' ? 'en-GB' : 'tr-TR'; if (v) u.voice = v; u.rate = rate * (parts[i][1] === 'en' ? .92 : 1.02);
-    u.onend = () => next(i + 1); u.onerror = () => { if (alive) { alive = false; done?.(false); } }; synth.speak(u);
+    u.onend = () => next(i + 1); u.onerror = () => { if (mine === turn) { turn++; done?.(false); } }; synth.speak(u);
   };
   next(0);
-  return () => { alive = false; synth.cancel(); };
+  return () => { if (mine === turn) quiet(); };
 }

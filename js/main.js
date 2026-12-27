@@ -1,4 +1,4 @@
-import { $, esc, rich, md, fmt, mmss, toast, dayKey, trDate, canSpeak } from './ui.js';
+import { $, esc, rich, md, fmt, mmss, toast, dayKey, trDate, quiet, canSpeak } from './ui.js';
 import * as E from './engine.js';
 import * as store from './store.js';
 import * as run from './run.js';
@@ -206,7 +206,7 @@ function render() {
   $('#tabs').hidden = false; $('#tabs').querySelectorAll('a').forEach(x => x.hash === '#' + ({ deneme: 'calis', konular: 'calis', konu: 'calis', kelimeler: 'calis', yontem: 'hesap' }[r] || r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   (screens[r] || screens.bugun)(a.join('-'));
 }
-let lastHash = location.hash; addEventListener('hashchange', () => { if (location.hash !== lastHash) { lastHash = location.hash; render(); scrollTo(0, 0); } });
+let lastHash = location.hash; addEventListener('hashchange', () => { if (location.hash !== lastHash) { lastHash = location.hash; quiet(); render(); scrollTo(0, 0); } });
 store.onSync(async s => { const e = $('#sy'); if (e) e.textContent = { busy: 'Eşitleniyor…', ok: 'İlerlemen hesabında saklanıyor.', new: 'İlerlemen hesabında saklanıyor.', offline: 'İnternet yok. Çalışmaya devam et, sonra eşitlenir.', error: 'Eşitlenemedi. Birazdan tekrar denenecek.', expired: 'Oturumun kapandı. Çıkış yapıp yeniden giriş yap; bu cihazdaki kayıtların duruyor.' }[s]; if (s === 'new') { await reload(); if (!typing() && !reading()) render(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); if (!typing() && !reading()) render(); } }); addEventListener('online', () => store.sync());
 function boot() { render(); store.sync(); }

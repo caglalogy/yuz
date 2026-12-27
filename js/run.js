@@ -1,5 +1,5 @@
 // Full-screen work surfaces: questions, cards, lessons, vocabulary check, answer sheet.
-import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, canSpeak } from './ui.js';
+import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, quiet, canSpeak } from './ui.js';
 import * as E from './engine.js';
 import { prefs } from './store.js';
 const L = 'ABCDE', root = () => $('#run');
@@ -7,16 +7,17 @@ let onKey = null, cleanup = null, closing = null;
 addEventListener('keydown', e => { if (onKey && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) onKey(e); });
 addEventListener('popstate', () => { if (closing) shut(); });
 export function open({ progress = true, onClose, wide, cls = '' } = {}) {
-  const r = root(); r.hidden = false; r.className = cls; $('#app').inert = true; hush();
+  const r = root(); r.hidden = false; r.className = cls; $('#app').inert = true; hush(); quiet();
   r.innerHTML = `<header><button class="x" id="x" aria-label="Kapat">${ICON.close}</button>${progress ? '<div class="p"><i style="width:0"></i></div>' : '<div style="flex:1"></div>'}<span class="clock" id="clock"></span></header><div id="body" tabindex="-1"><div class="wrap${wide ? ' wide' : ''}" id="w"></div></div><div id="foot"><div id="f"></div></div>`;
   history.pushState({ run: 1 }, ''); closing = onClose || (() => { });
   $('#x').onclick = () => history.back();
 }
-function shut() { const f = closing; closing = null; onKey = null; cleanup?.(); cleanup = null; root().hidden = true; root().innerHTML = ''; $('#app').inert = false; f(); }
+function shut() { quiet(); const f = closing; closing = null; onKey = null; cleanup?.(); cleanup = null; root().hidden = true; root().innerHTML = ''; $('#app').inert = false; f(); }
 export const close = () => history.back();
 export const wire = ({ keys, clean, end }) => { if (keys) onKey = keys; if (clean) cleanup = clean; if (end) closing = end; }; // for work surfaces that live in other modules
 export const setP = x => { const i = $('#run header .p i'); if (i) i.style.width = 100 * x + '%'; };
-export const top = () => { $('#body').scrollTop = 0; $('#body').focus({ preventScroll: true }); };
+export const top = () => { quiet(); $('#body').scrollTop = 0; // a new page, so the old one stops talking
+  $('#body').focus({ preventScroll: true }); };
 
 // ---------- questions ----------
 const passage = P => `<div class="pass box" lang="en">${P.title ? `<h3>${esc(P.title)}</h3>` : ''}<div id="pt">${gapify(rich(P.text)).replace(/\n/g, '<br>')}</div><button class="text big" type="button" aria-expanded="false">Metnin tamamını aç</button></div>`;
@@ -138,7 +139,7 @@ export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
     $('#w').querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; if (j === right) b.classList.add('right'); else if (j === k) b.classList.add('wrong'); else b.hidden = true; });
     const [a, m, c] = forms(w); if ($('#ex')) $('#ex').innerHTML = `${a}<b>${m}</b>${c}`;
     $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
-    if ($('#sy')) $('#sy').onclick = e => { e.stopPropagation(); speak('«' + w.w + '. ' + w.ex + '»'); };
+    if ($('#sy')) $('#sy').onclick = e => { e.stopPropagation(); speak('«' + w.w + '»'); };
     if (!ok) { if (isNew) miss++; if (pend[cur] === undefined) record(cur, 0); pend[cur] = 0; again(5); } // missed: two spaced right answers today, then tomorrow
     else if (pend[cur] === 0) { pend[cur] = 1; again(12); }
     else { delete pend[cur]; record(cur, isNew ? 3 : 2); }
