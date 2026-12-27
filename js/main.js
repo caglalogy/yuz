@@ -113,7 +113,7 @@ const screens = {
     view.innerHTML = `<h1>${esc(p.name || u?.name || 'Hesap')}</h1>
     <section>${!store.cloud ? '<p class="note">Hesap sunucusu henüz bağlı değil. İlerlemen bu cihazda saklanıyor.</p>' : u ? `<p>${esc(u.email)}<br><span class="soft" id="sy">İlerlemen hesabında saklanıyor.</span></p><p style="margin-top:.8rem"><button class="alt" id="syn">Şimdi eşitle</button> <button class="text" id="out">Çıkış yap</button></p><details style="margin-top:.8rem"><summary>Şifreni değiştir</summary><form id="cf" style="margin-top:.8rem"><input type="email" autocomplete="username" value="${esc(u.email)}" hidden><label>Yeni şifre<input id="cw" type="password" minlength="8" required autocomplete="new-password"></label><button class="alt">Değiştir</button></form></details>` : authForm()}</section>
     <section><h2>Plan ayarların</h2><form id="pf"><label>Adın<input id="pn" autocomplete="given-name" maxlength="40" value="${esc(p.name || '')}"></label><label>Sınav tarihin<input id="pd" type="date" required value="${esc(p.examDate)}"></label><label>Günde kaç saat?<select id="ph">${[1, 1.5, 2, 3, 4, 5, 6].map(h => `<option value="${h}" ${h === p.hours ? 'selected' : ''}>${fmt(h)} saat</option>`).join('')}</select></label><label class="tick"><input type="checkbox" id="pb" ${p.booklets ? 'checked' : ''}><span>2025 Mart, 2026 Nisan ve 2026 Kasım YDS kitapçıkları bende var</span></label><button class="go">Kaydet</button></form></section>
-    <section><h2>Telefona ya da Mac'e kur</h2><p><strong>iPhone:</strong> Bu sayfayı Safari'de aç, Paylaş düğmesine bas, "Ana Ekrana Ekle"yi seç.<br><strong>Mac:</strong> Safari'de Dosya menüsünden "Dock'a Ekle"yi seç.</p></section>
+    <section><h2>Telefona ya da Mac'e kur</h2><p><strong>iPhone:</strong> ${HOW.phone}</p><p style="margin-top:.5rem"><strong>Android:</strong> ${HOW.android}</p><p style="margin-top:.5rem"><strong>Mac:</strong> ${HOW.mac}</p>${installed || store.user() ? '' : '<p class="soft small" style="margin-top:.5rem">Tarayıcıda çalıştıysan önce aşağıdan yedeğini kopyala, sonra kurulu uygulamada geri yükle.</p>'}</section>
     <section><h2>Bu plan neye dayanıyor?</h2><p>${C.method.sources.length} kaynak ve 240 gerçek soru. <a href="#yontem">Yöntemi ve kaynakları gör</a></p></section>
     <section><h2>Verilerin</h2><p><button class="alt" id="cp">Yedeği kopyala</button></p><p class="soft small" style="margin-top:.5rem">${events.length} kayıt. Yedek, panoya metin olarak kopyalanır.</p><details style="margin-top:.8rem"><summary>Yedekten geri yükle</summary><form id="rf" style="margin-top:.8rem"><label>Kopyaladığın yedeği buraya yapıştır<textarea id="rt" rows="4" required spellcheck="false"></textarea></label><button class="alt">Geri yükle</button><p class="soft small">Buradaki kayıtlar silinmez, yedektekiler eklenir.</p></form></details></section>`;
     $('#rf').onsubmit = async e => {
@@ -154,9 +154,19 @@ function wireAuth() {
     try { if (mode === 'in') await store.signIn($('#ae').value.trim(), $('#ap').value); else { const r = await store.signUp($('#an').value.trim(), $('#ae').value.trim(), $('#ap').value, $('#ai').value.trim()); if (r.confirm) { er.textContent = 'E-postana onay bağlantısı gönderdik. Tıkla, sonra giriş yap.'; er.hidden = false; b.disabled = false; return; } } await reload(); boot(); }
     catch (x) { er.textContent = x.message; er.hidden = false; b.disabled = false; } };
 }
+// phones keep an installed app's records apart from the browser's, so work done in the browser first would seem lost
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const UA = navigator.userAgent, isPhone = /iPhone|iPad|Android/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1), isMac = !isPhone && /Macintosh/.test(UA);
+const HOW = {
+  phone: "Safari'de Paylaş'a bas (adres çubuğundaki menünün içinde olabilir), sonra \"Ana Ekrana Ekle\"yi seç. Listede yoksa aşağı ok düğmesiyle listeyi genişlet.",
+  android: "Chrome'da sağ üstteki menüden \"Ana ekrana ekle\"yi seç.",
+  mac: "Safari'de Dosya menüsünden \"Dock'a Ekle\"yi seç."
+};
+const first = () => installed || !(isPhone || isMac) ? '' : `<p class="note" style="margin-top:1.4rem;max-width:34rem"><strong>Önce kur, sonra başla.</strong> ${HOW[/Android/.test(UA) ? 'android' : isPhone ? 'phone' : 'mac']} Uygulamayı oradaki simgeden açıp başla; tarayıcıda yaptıkların kurulu uygulamada görünmez.</p>`;
+const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || [...view.querySelectorAll('input:not([type=checkbox]):not([type=date]), textarea')].some(i => i.value !== i.defaultValue);
 function welcome() {
   $('#tabs').hidden = true; const u = store.user();
-  view.innerHTML = `<h1>YDS'ye hedefin 100</h1><p class="soft" style="max-width:34rem;margin-top:.6rem">Önce ne bildiğini şansa yer bırakmadan ölçeceğiz. Sonra her gün sadece puan getirecek işi yapacaksın.</p><div class="sheet"><div class="dots" aria-hidden="true">${Array.from({ length: 80 }, (_, i) => `<i>${i + 1}</i>`).join('')}</div></div>
+  view.innerHTML = `<h1>YDS'ye hedefin 100</h1><p class="soft" style="max-width:34rem;margin-top:.6rem">Önce ne bildiğini şansa yer bırakmadan ölçeceğiz. Sonra her gün sadece puan getirecek işi yapacaksın.</p>${first()}<div class="sheet"><div class="dots" aria-hidden="true">${Array.from({ length: 80 }, (_, i) => `<i>${i + 1}</i>`).join('')}</div></div>
   ${store.cloud && !u ? `<section>${authForm('up')}<p style="margin-top:1rem"><button class="text" id="skip">Hesapsız dene</button></p></section>` : `<section>${start(u?.name)}</section>`}`;
   if (store.cloud && !u) { wireAuth(); $('#skip').onclick = () => { $('section', view).innerHTML = start(); wire(); }; } else wire();
   function start(n = '') { return `<form id="sf"><label>Adın<input id="sn" autocomplete="given-name" maxlength="40" value="${esc(n || '')}"></label><label>Sınav tarihin<input id="sd" type="date" required value="2027-01-16"></label><label>Günde kaç saat çalışacaksın?<select id="sh">${[1, 1.5, 2, 3, 4, 5, 6].map(h => `<option value="${h}" ${h === 4 ? 'selected' : ''}>${fmt(h)} saat</option>`).join('')}</select></label><label class="tick"><input type="checkbox" id="sb"><span>2025 Mart, 2026 Nisan ve 2026 Kasım YDS kitapçıkları bende var</span></label><button class="go">Başla</button></form>`; }
@@ -170,15 +180,15 @@ function render() {
   (screens[r] || screens.bugun)(a.join('-'));
 }
 let lastHash = location.hash; addEventListener('hashchange', () => { if (location.hash !== lastHash) { lastHash = location.hash; render(); scrollTo(0, 0); } });
-store.onSync(async s => { const e = $('#sy'); if (e) e.textContent = { busy: 'Eşitleniyor…', ok: 'İlerlemen hesabında saklanıyor.', new: 'İlerlemen hesabında saklanıyor.', offline: 'İnternet yok. Çalışmaya devam et, sonra eşitlenir.', error: 'Eşitlenemedi. Birazdan tekrar denenecek.', expired: 'Oturumun kapandı. Çıkış yapıp yeniden giriş yap; bu cihazdaki kayıtların duruyor.' }[s]; if (s === 'new') { await reload(); render(); } });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); render(); } }); addEventListener('online', () => store.sync());
+store.onSync(async s => { const e = $('#sy'); if (e) e.textContent = { busy: 'Eşitleniyor…', ok: 'İlerlemen hesabında saklanıyor.', new: 'İlerlemen hesabında saklanıyor.', offline: 'İnternet yok. Çalışmaya devam et, sonra eşitlenir.', error: 'Eşitlenemedi. Birazdan tekrar denenecek.', expired: 'Oturumun kapandı. Çıkış yapıp yeniden giriş yap; bu cihazdaki kayıtların duruyor.' }[s]; if (s === 'new') { await reload(); if (!typing()) render(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { store.sync(); if (!typing()) render(); } }); addEventListener('online', () => store.sync());
 function boot() { render(); store.sync(); }
 try { await Promise.all([loadContent(), reload()]); boot(); navigator.storage?.persist?.(); }
 catch (e) { console.error(e); view.innerHTML = '<p class="wait">Açılamadı. İnternetini kontrol edip sayfayı yenile.</p>'; }
 // a new release reaches an installed phone by itself, but never in the middle of a question or a form
 if (navigator.serviceWorker && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
   const sw = navigator.serviceWorker; let had = !!sw.controller, stale = false;
-  const swap = () => { if (stale && $('#run').hidden && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) && ![...document.querySelectorAll('#view input:not([type=checkbox]):not([type=date]), #view textarea')].some(i => i.value !== i.defaultValue)) location.reload(); };
+  const swap = () => { if (stale && $('#run').hidden && !typing()) location.reload(); };
   sw.addEventListener('controllerchange', () => { stale = had; had = true; swap(); }); // the very first one is only the install
   sw.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { swap(); r.update().catch(() => { }); } })).catch(() => { });
   addEventListener('hashchange', swap);
