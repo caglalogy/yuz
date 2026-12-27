@@ -1,0 +1,51 @@
+// Small helpers shared by every screen.
+export const $ = (s, r = document) => r.querySelector(s);
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// content markup: [[underlined]]
+export const rich = s => esc(s).replace(/\[\[(.+?)\]\]/g, '<u>$1</u>');
+export function lit(text, marks = []) { // highlight clue fragments
+  let h = rich(text);
+  for (const m of marks) { const k = rich(m); if (k && h.includes(k)) h = h.replace(k, '<mark>' + k + '</mark>'); }
+  return h;
+}
+// the chosen option appears inside the gap, as on the real e-YDS screen
+export const gapify = h => h.replace(/(\(\d\)\s*)?-{3,}/g, '<span class="gap">$&</span>');
+export function fill(text, opt, gap) {
+  const h = rich(text);
+  if (gap) return gapify(h.replace(new RegExp('\\(' + gap + '\\)\\s*-{3,}'), () => `<ins>(${gap}) ${opt == null ? '\u2013\u2013\u2013\u2013' : rich(opt)}</ins>`));
+  if (opt == null) return gapify(h);
+  const n = (h.match(/-{3,}/g) || []).length, p = opt.split(/\s*\/\s*/); let k = 0;
+  return h.replace(/-{3,}/g, () => `<ins>${rich(n > 1 && p.length === n ? p[k++] : opt)}</ins>`);
+}
+export const sentences = t => t.split(/(?<=[.!?]["”’)]?)\s+(?=[A-Z“"(\[])/);
+export const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
+export const fmt = n => String(n).replace('.', ',');
+export const hush = () => $('#toast').classList.remove('on');
+let tt; export function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3200); }
+export const dayKey = (t = Date.now()) => { const d = new Date(t - 4 * 36e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+export const trDate = (k, o = { day: 'numeric', month: 'long', weekday: 'long' }) => new Date(k + 'T12:00').toLocaleDateString('tr-TR', o);
+export const ICON = {
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  say: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10z M16.5 9a4 4 0 010 6 M19 6.5a8 8 0 010 11"/></svg>',
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>',
+};
+
+// ---------- speech: Turkish narration with English inserts written as «english» ----------
+const synth = globalThis.speechSynthesis; let voices = [];
+const load = () => voices = synth?.getVoices() || []; load(); synth?.addEventListener?.('voiceschanged', load);
+const pick = l => { const v = voices.filter(v => v.lang.replace('_', '-').startsWith(l)); const good = /premium|enhanced|siri|gelişmiş|daniel|serena|kate|samantha|yelda|google/i; return v.find(x => good.test(x.name)) || v[0]; };
+export const canSpeak = !!synth;
+export function speak(text, { lang = 'tr', rate = 1, done } = {}) {
+  if (!synth) { done?.(false); return () => { }; }
+  synth.cancel(); let alive = true;
+  const parts = text.split(/«(.+?)»/).map((t, i) => [t.trim(), i % 2 ? 'en' : lang]).filter(p => /[\p{L}\p{N}]/u.test(p[0]));
+  const next = i => {
+    if (!alive) return; if (i >= parts.length) { done?.(true); return; }
+    const u = new SpeechSynthesisUtterance(parts[i][0]), v = pick(parts[i][1] === 'en' ? 'en-GB' : 'tr') || pick(parts[i][1]);
+    u.lang = parts[i][1] === 'en' ? 'en-GB' : 'tr-TR'; if (v) u.voice = v; u.rate = rate * (parts[i][1] === 'en' ? .92 : 1.02);
+    u.onend = () => next(i + 1); u.onerror = () => { if (alive) { alive = false; done?.(false); } }; synth.speak(u);
+  };
+  next(0);
+  return () => { alive = false; synth.cancel(); };
+}

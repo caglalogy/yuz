@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Yüz · YDS</title>
+<meta name="description" content="YDS'ye 100 hedefiyle hazırlanmak için kişisel çalışma uygulaması.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="text-scale" content="scale">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a0d14" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Yüz">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/192.png">
+<link rel="preload" href="fonts/archivo-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <nav id="tabs" aria-label="Bölümler" hidden>
+    <a href="#bugun"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z M8 9h8 M8 13h8 M8 17h5"/></svg>Bugün</a>
+    <a href="#calis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z M14 7l3 3"/></svg>Çalış</a>
+    <a href="#karne"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11 M12 20V4 M19 20v-6"/></svg>Karne</a>
+    <a href="#hesap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg>Hesap</a>
+  </nav>
+  <main id="view" tabindex="-1"><p class="wait">Açılıyor…</p></main>
+</div>
+<div id="run" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>Bu uygulama için JavaScript gerekli.</noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

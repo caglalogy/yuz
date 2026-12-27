@@ -1,0 +1,89 @@
+// Turns the measured state into today's work. Pure: same input, same plan.
+import { SECTIONS, SEC, priorities, skillStatus } from './engine.js';
+export const phaseOf = left => left > 14 ? 'Temel dönem' : left > 7 ? 'Hız dönemi' : left > 3 ? 'Sınav provası' : left > 0 ? 'Son düzlük' : '';
+// days left -> full exam. Real booklets only for people who own them.
+const MOCKS = { real: [[17, 'mock', '2025-1'], [13, 'prova', 'prova1'], [10, 'mock', '2026-1'], [7, 'prova', 'prova2'], [4, 'mock', '2026-2']], none: [[14, 'prova', 'prova1'], [5, 'prova', 'prova2']] };
+const DIAG = [['Dil bilgisi', 55], ['Kelime ve cloze', 40], ['Cümle tamamlama ve çeviri', 40], ['Okuma', 45], ['Diyalog, yakın anlam, paragraf', 45]];
+
+export function mockToday({ st, C, left, today }) {
+  const list = st.profile.booklets ? MOCKS.real : MOCKS.none;
+  const isDone = ([, , id]) => st.mocks.some(m => m.mock === id);
+  const m = list.find(x => x[0] >= left && !isDone(x)); if (!m || left < 2) return null;
+  const last = lastMockDay(st); return last && last !== today && daysBetween(last, today) < 2 ? null : m; // never two full exams back to back
+}
+const daysBetween = (a, b) => Math.round((new Date(b + 'T04:00') - new Date(a + 'T04:00')) / 864e5);
+const lastMockDay = st => Object.entries(st.days).filter(([, d]) => d.deneme?.done).map(([k]) => k).sort().at(-1);
+
+export function dayPlan(x) {
+  const { st, C, now, today, diagLeft, verifyLeft, due, errors } = x, p = st.profile, H = (p.hours || 4) * 60, left = daysBetween(today, p.examDate), k = H / 240;
+  const D = st.days[today] || {}, done = id => !!D[id]?.done, B = [], add = b => B.push({ ...b, min: Math.round(b.min / 5) * 5, done: b.done ?? done(b.id) });
+  const applyWin = p.examDate === '2027-01-16' && today >= '2027-01-04' && today <= '2027-01-07' && !Object.values(st.days).some(d => d.basvuru?.done);
+  if (applyWin) add({ id: 'basvuru', title: 'e-YDS başvurunu yap', sub: 'Bugünün ilk işi. Kontenjan dolunca erken kapanıyor. Ödeme yalnız kartla yapılıyor. Ödedikten sonra AİS\'te başvuru kaydının oluştuğunu kontrol et.', min: 10, go: 'link', twice: true, url: 'https://ais.osym.gov.tr' });
+  else if (p.examDate === '2027-01-16' && today < '2027-01-04' && !Object.entries(st.days).some(([d, v]) => d !== today && v.ais?.done)) add({ id: 'ais', title: 'Başvuru hazırlığı', sub: 'AİS şifren çalışıyor mu, fotoğrafın geçerli mi, bak. Eksikse 4 Ocak\'tan önce başvuru merkezine gitmen gerekir. e-YDS yalnız Adana, Ankara, İstanbul ve İzmir\'de.', min: 10, go: 'link', twice: true, url: 'https://ais.osym.gov.tr' });
+  if (left <= 0) return { title: 'Sınav günü', note: 'Bugün çalışma yok.', blocks: [{ title: 'Kontrol noktaların', sub: '16. soru 15 dk, 26. soru 30 dk, 36. soru 45 dk, 42. soru 55 dk, 62. soru 1 sa 50 dk, 80. soru 2 sa 35 dk. Boş bırakma. Puansız deneme soruları eklenebilir, fazladan soru görürsen şaşırma. Salona en geç 13.30\'da giriliyor, bir saat önce orada ol.', min: 0, go: 'tick', id: 'sinav', done: done('sinav') }] };
+
+  // 1. level test first
+  const open = diagLeft.filter(d => d.left);
+  if (open.length || st.vocab.known === undefined) {
+    add({ id: 'v', title: 'Kelime taraması', sub: 'Gerçek ve uydurma kelimeler karışık. Yaklaşık 8 dakika.', min: 10, go: 'vocab', arg: 0, done: st.vocab.known !== undefined });
+    if (C.lessons.some(l => l.id === 'kisa-yol')) add({ id: 'kisa', title: 'Test bitince izle: kısa yol', sub: '240 gerçek sorudan çıkan kısa kurallar. Testten önce izlersen seviyeni yanlış ölçerim.', min: 8, go: 'lesson', les: 'kisa-yol', last: 1 });
+    diagLeft.forEach((d, i) => add({ id: 'd' + d.n, title: DIAG[i][0], sub: d.left === d.all ? `${d.all} soru` : d.left ? `${d.all - d.left} / ${d.all} çözüldü, kaldığın yerden devam` : 'Tamamlandı', min: DIAG[i][1], go: 'diag', arg: d.n, done: !d.left }));
+    return { title: 'Seviye testi', note: 'Cevapları test sonunda bile göstermiyorum; amaç ölçmek. Bölümler arasında mola ver, istersen iki güne yay.', blocks: [...B.filter(b => !b.last), ...B.filter(b => b.last)] };
+  }
+  // the day the level test ends: what is left of the day, not a second full plan on top of it
+  const t0 = +new Date(today + 'T00:00'), spent = diagLeft.reduce((t, d, i) => t + (C.items.some(q => q.set === 'diag' && q.ses === d.n && st.items[q.id]?.first >= t0) ? DIAG[i][1] : 0), 0);
+  if (spent >= H * .5) {
+    diagLeft.forEach((d, i) => { if (C.items.some(q => q.set === 'diag' && q.ses === d.n && st.items[q.id]?.first >= t0)) add({ id: 'd' + d.n, title: DIAG[i][0], sub: 'Tamamlandı', min: DIAG[i][1], go: 'diag', arg: d.n, done: true }); });
+    if (C.lessons.some(l => l.id === 'kisa-yol')) add({ id: 'kisa', title: 'Kısa yol', sub: '240 gerçek sorudan çıkan kısa kurallar', min: 8, go: 'lesson', les: 'kisa-yol', done: !!st.lessons['kisa-yol'] });
+    return { title: 'Seviye testi bitti', note: 'Karnen hazır. Bugün kısa yolu izle ve bırak; asıl çalışma yarın başlıyor.', blocks: B };
+  }
+  const pr = priorities(st, now), T = Object.fromEntries(pr.map(s => [s.id, s])), tip = id => C.lessons.find(l => l.kind === 'tip' && l.sec === id && !st.lessons[l.id]);
+  const lose = id => `${SEC[id].n} sorudan yaklaşık ${Math.max(1, Math.round(T[id].lost))} tanesi risk altında`;
+  const fresh = st.plans[today]?.fresh ?? Math.max(0, Math.min(Math.round(45 * k), Math.ceil(C.words.filter(w => !st.cards[w.w]).length / Math.max(1, left - 5)))), newOk = left > 5;
+
+  // 2. last days
+  if (left === 1) { add({ id: 'k1', title: 'Hafif kelime tekrarı', sub: 'Yeni kelime yok, sadece bekleyen kartlar.', min: 30, go: 'cards', fresh: 0 }); add({ id: 'loj', title: 'Yarını hazırla', sub: 'Kimlik, sınava giriş belgesi, etiketsiz şeffaf şişede su, yol süresi. Akşam çalışma yok, erken uyu.', min: 15, go: 'tick' }); return { title: 'Bugün dinlen', note: 'Son gün öğrenilen az, kaybedilen uyku çoktur.', blocks: B }; }
+
+  // 3. full exam day
+  const m = mockToday({ st, C, left, today }) || (D.deneme?.done ? [left] : null);
+  if (m && H >= 150) {
+    add({ id: 'k1', title: 'Isınma: kelime', sub: 'Bekleyen kartlar', min: 15 * Math.min(1, k), go: 'cards', fresh: 0 });
+    const nm = m[2] && (m[1] === 'mock' ? C.mocks.find(q => q.id === m[2])?.name : 'Özgün prova ' + m[2].slice(5));
+    add({ id: 'deneme', title: 'Tam deneme' + (nm ? ': ' + nm : ''), sub: 'Mümkünse gerçek sınav saatinde, 13.45\'te başla. Tek oturum, kalem kâğıt yok, 180 dakika.', min: 180, go: m[1] || 'tick', mock: m[2], set: m[2] });
+    if (H >= 225) add({ id: 'k2', title: 'Akşam: kelime', sub: 'Yeni kelimeler ve bekleyenler', min: 40, go: 'cards', fresh: newOk ? Math.round(fresh * .6) : 0 });
+    return { title: 'Deneme günü', note: 'Analiz yarın. Bugün sonucu gör, üzerinde durma.', blocks: B };
+  }
+
+  // 4. ordinary day: hardest thinking first, words at both ends of the day
+  const weakG = Object.keys(C.skills).filter(s => s.startsWith('g-')).map(s => [s, st.skills[s]?.p ?? .35, skillStatus(st.skills[s])]).filter(s => s[2] !== 'biliyor' && C.items.filter(i => i.set === 'bank' && i.skill === s[0] && !st.items[i.id]).length > 2)
+    .map(s => [...s, (1 - s[1]) * (C.skills[s[0]].f ?? 1) * Math.min(4, ...Object.values(st.plans).filter(q => q.day < today && q.gs?.includes(s[0])).map(q => daysBetween(q.day, today)))]).sort((a, b) => b[3] - a[3]);
+  const lm = lastMockDay(st), an = done('analiz') ? st.mocks.at(-1) : lm && daysBetween(lm, today) >= 1 && !Object.entries(st.days).some(([d, v]) => d > lm && v.analiz?.done) && st.mocks.at(-1);
+  add({ id: 'k1', title: 'Sabah: kelime', sub: newOk ? `Bekleyen ${due} kart ve ${Math.ceil(fresh * .4)} yeni kelime` : `Bekleyen ${due} kart. Artık yeni kelime yok.`, min: 45 * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
+  const said = id => Object.values(st.days).some(v => v[id]?.done), les = id => C.lessons.find(l => l.id === id);
+  if (les('kisa-yol') && (!st.lessons['kisa-yol'] || done('kisa'))) add({ id: 'kisa', title: 'Kısa yol', sub: '240 gerçek sorudan çıkan kısa kurallar', min: les('kisa-yol').min, go: 'lesson', les: 'kisa-yol' });
+  else if (les('sinav-gunu') && (!st.lessons['sinav-gunu'] || done('ekran'))) add({ id: 'ekran', title: 'e-YDS ekranı ve süre', sub: 'Ekranda çözme düzeni, dakika hedefleri', min: les('sinav-gunu').min, go: 'lesson', les: 'sinav-gunu' });
+  else if (left > 5 && (!an || done('ornek')) && (!said('ornek') || done('ornek'))) add({ id: 'ornek', title: 'ÖSYM\'nin örnek ekranını dene', sub: 'Gerçek sınav yazılımı. Kimlik numaranla sen gireceksin; soruları değil düğmeleri öğren.', min: 15, go: 'link', url: 'https://esinav.osym.gov.tr/aday/giris' });
+  if (an) add({ id: 'analiz', title: 'Deneme analizi', sub: 'Yanlışları ve emin olmadan yaptıklarını kitapçıktan yeniden çöz, sonra nota bak.', min: 60 * k, go: 'go', hash: '#deneme-' + an.mock });
+  if (verifyLeft && left > 9 && !an) add({ id: 'dog', title: 'Kesinleştirme turu', sub: `Henüz kanıtlanmamış beceriler için ${Math.min(24, verifyLeft)} yeni soru`, min: 25 * k, go: 'verify', drop: 4 });
+  const F = st.plans[today]; // today's choices stay fixed while the numbers move
+  // reading is a quarter of the exam: it is in every ordinary day, long or short
+  // points at risk decide, but a section practised recently steps back so that all of them get their turn
+  const recent = id => { const d = Object.values(st.plans).filter(q => q.day < today && (q.main === id || q.second === id || q.third === id)).map(q => daysBetween(q.day, today)); return d.length ? Math.min(4, ...d) : 5; };
+  const order = pr.map(s => s.id).filter(s => s !== 'kelime' && s !== 'gramer').map(s => [s, T[s].lost * recent(s) * (tip(s) ? left <= 10 ? 99 : 2.5 : 1)]).sort((a, b) => b[1] - a[1]).map(x => x[0]) /* a type whose method is still untaught comes first */;
+  const main = F?.main || (T.okuma.lost >= 3 && recent('okuma') > 1 ? 'okuma' : order[0]), second = F?.second || (main === 'okuma' ? order.find(s => s !== main) : 'okuma'), third = F?.third || order.find(s => s !== main && s !== second);
+  const section = (s, i) => {
+    const t = tip(s) || (done('t-' + s) && C.lessons.find(l => l.kind === 'tip' && l.sec === s)); if (t) add({ id: 't-' + s, title: SEC[s].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id });
+    const n = Math.max(4, Math.round((i ? 30 : 40) * k * 60 / (SEC[s].sec + 35))); add({ id: 's-' + s, title: SEC[s].name, sub: lose(s) + `. ${n} soru, açıklamalı.`, min: (i ? 30 : 40) * k, go: 'drill', sec: s, n, drop: s === 'okuma' ? 9 : [8, 7, 1][i] });
+  };
+  section(main, 0); section(second, 1);
+  const gs = F?.gs || weakG.slice(0, 2).map(g => g[0]);
+  const basic = F ? ['gramer', 'kelime'].find(s => F.ids.includes('t-' + s)) : ['gramer', 'kelime'].find(tip); if (basic) { const t = C.lessons.find(l => l.kind === 'tip' && l.sec === basic); add({ id: 't-' + basic, title: SEC[basic].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id }); }
+  if (gs.length) { const g = gs[0], l = C.lessons.find(l => l.skill === g || l.skills?.includes(g)); if (l && (!st.lessons[l.id] || done('l-' + g))) add({ id: 'l-' + g, title: l.title, sub: 'Kısa konu anlatımı', min: l.min, go: 'lesson', les: l.id }); add({ id: 'g-' + g, title: 'Dil bilgisi: ' + C.skills[g].name, sub: '9 soru, en zayıf konun', min: 20 * k, go: 'drill', skill: g, n: 9 }); if (gs[1] && k >= 1) add({ id: 'g-' + gs[1], title: 'Dil bilgisi: ' + C.skills[gs[1]].name, sub: '9 soru', min: 15, go: 'drill', skill: gs[1], n: 9, drop: 2 }); }
+  else add({ id: 's-gramer', title: 'Dil bilgisi karışık', sub: '12 soru, konular karışık', min: 20 * k, go: 'drill', sec: 'gramer', n: 12 });
+  if (errors || done('hata')) add({ id: 'hata', title: 'Yanlışlarım', sub: errors ? `${Math.min(25, errors)} soru geri döndü` : 'Tamamlandı', min: 20 * k, go: 'errors', drop: 6 });
+  add({ id: 'k2', title: 'Akşam: kelime', sub: newOk ? `${Math.floor(fresh * .6)} yeni kelime. Akşam öğrenip sabah tekrar etmek daha kalıcı.` : 'Sadece bekleyen kartlar', min: 30 * k, go: 'cards', fresh: newOk ? Math.floor(fresh * .6) : 0 });
+  const sum = () => B.reduce((t, b) => t + b.min, 0), last = B.pop();
+  if (F ? F.ids.includes('s-' + third) : sum() + last.min + 30 * k <= H * 1.08) section(third, 2); B.push(last);
+  if (F) B.splice(0, B.length, ...B.filter(b => b.done || F.ids.includes(b.id))); else while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
+  return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, main, second, third, gs, fresh, ids: B.map(b => b.id) } };
+}

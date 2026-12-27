@@ -1,0 +1,172 @@
+// Pure learning logic: no DOM, no storage. Everything is derived from an append-only event log.
+export const DAY = 864e5;
+export const SECTIONS = [
+  { id: 'kelime', name: 'Kelime', n: 6, from: 1, sec: 45 },
+  { id: 'gramer', name: 'Dil bilgisi', n: 10, from: 7, sec: 60 },
+  { id: 'cloze', name: 'Cloze test', n: 10, from: 17, sec: 90 },
+  { id: 'cumle', name: 'Cümle tamamlama', n: 10, from: 27, sec: 90 },
+  { id: 'ceviri', name: 'Çeviri', n: 6, from: 37, sec: 110 },
+  { id: 'okuma', name: 'Okuma', n: 20, from: 43, sec: 165 },
+  { id: 'diyalog', name: 'Diyalog', n: 5, from: 63, sec: 100 },
+  { id: 'yakin', name: 'Yakın anlam', n: 4, from: 68, sec: 120 },
+  { id: 'paragraf', name: 'Paragraf tamamlama', n: 4, from: 72, sec: 130 },
+  { id: 'bozan', name: 'Anlamı bozan cümle', n: 5, from: 76, sec: 115 },
+];
+export const SEC = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
+export const sectionOfQuestion = q => SECTIONS.findLast(s => q >= s.from).id;
+
+export const SURE = 2, UNSURE = 1, GUESS = 0;
+
+// P(answer class | knows skill) and P(answer class | does not know it). Rows sum to 1.
+// A right answer is evidence of knowledge ONLY when the learner was sure; right-but-unsure is neutral, a lucky guess counts against.
+const LIK = {
+  '12': [.78, .22], '11': [.14, .14], '10': [.01, .08],
+  '02': [.03, .20], '01': [.03, .20], '00': [.01, .16],
+};
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+export const updateKnown = (p, ok, conf) => {
+  const [k, u] = LIK[(ok ? '1' : '0') + conf];
+  return clamp(p * k / (p * k + (1 - p) * u), .02, .985);
+};
+// "Sure" given faster than anyone can read the question is treated as "unsure".
+export const effectiveConf = (conf, ms, words = 25) => conf === SURE && ms < Math.min(9000, words * 90) ? UNSURE : conf;
+
+export const PRIOR = .35;
+// "biliyor" needs three different questions answered right AND sure, on at least two different days, with no fresh sure mistake
+export function skillStatus(s) {
+  if (!s || !s.seen) return 'olculmedi';
+  if (s.p >= .95 && s.sureRight >= 3 && s.days?.length >= 2 && !s.lastSureWrong) return 'biliyor';
+  if (s.p >= .85 && s.sureRight >= 2 && !s.lastSureWrong) return 'muhtemel';
+  if (s.p <= .25 && s.seen >= 2) return 'bilmiyor';
+  return 'belirsiz';
+}
+
+const WEIGHT = { diag: 1, verify: 1, mock: 2, prova: 1.5, drill: .6, review: 0 };
+
+export const newState = () => ({
+  profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
+  answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
+});
+
+export function applyEvent(st, e) {
+  const d = e.data || {};
+  switch (e.kind) {
+    case 'profile': Object.assign(st.profile, d); break;
+    case 'ans': {
+      const conf = effectiveConf(d.conf, d.ms, d.words);
+      const it = st.items[d.item] ||= { n: 0, right: 0, wrong: 0, first: e.ts };
+      const firstTime = it.n === 0;
+      it.n++; it[d.ok ? 'right' : 'wrong']++; it.ok = !!d.ok; it.conf = conf; it.last = e.ts; it.choice = d.choice; it.sec = d.sec; it.skill = d.skill;
+      // error box: wrong, or right without being sure, stays until answered right + sure on two different days
+      if (!d.ok || conf !== SURE) { it.box = 0; it.due = e.ts + DAY * .8; }
+      else if (it.box !== undefined) { it.box++; it.due = e.ts + DAY * (it.box === 1 ? 2.6 : 99); if (it.box >= 2) delete it.box; }
+      if (!firstTime) break; // the same question can never prove knowledge twice
+      st.answered++; if (d.ev !== undefined) { st.proof.n++; if (d.ev) st.proof.hit++; }
+      const c = ['guess', 'unsure', 'sure'][conf]; st.conf[c]++; if (d.ok) st.conf[c + 'Right']++;
+      if (d.skill) {
+        const s = st.skills[d.skill] ||= { p: PRIOR, seen: 0, sureRight: 0, wrong: 0, sec: d.sec };
+        s.p = updateKnown(s.p, d.ok, conf); s.seen++; s.last = e.ts;
+        if (d.ok && conf === SURE) { s.sureRight++; s.lastSureWrong = false; const k = startOfDay(e.ts); if (!(s.days ||= []).includes(k)) s.days.push(k); }
+        if (!d.ok) { s.wrong++; if (conf === SURE) s.lastSureWrong = true; }
+      }
+      const w = WEIGHT[d.ctx] ?? .6;
+      if (w && d.sec) {
+        const s = st.sections[d.sec] ||= { ev: [] };
+        s.ev.push({ ts: e.ts, w, ok: !!d.ok, c: conf, k: d.skill, f: d.f ?? 1 }); // f: how often the exam really asks this skill
+        (st.times[d.sec] ||= []).push(d.ms);
+      }
+      break;
+    }
+    case 'plan': st.plans[d.day] ||= d; break; // first plan of the day wins, on every device
+    case 'vocab': st.vocab = { ...d, ts: e.ts }; break;
+    case 'card': st.cards[d.w] = gradeCard(st.cards[d.w], d.g, e.ts, st.profile.examDate); break;
+    case 'mock':
+      st.mocks.push({ ...d, ts: e.ts });
+      for (const [sec, r] of Object.entries(d.by || {})) { // a full exam already has the real mix of skills; answers marked unsure never count as solid
+        const s = st.sections[sec] ||= { ev: [] };
+        for (let i = 0; i < r.n; i++) s.ev.push({ ts: e.ts, w: WEIGHT.mock, ok: i < r.right, c: i < r.right - r.unsureRight ? SURE : UNSURE, m: 1 });
+      }
+      break;
+    case 'why': st.why[d.item] = d.r; break; // the learner's own reason for a mistake
+    case 'lesson': st.lessons[d.id] = e.ts; break;
+    case 'block': { const k = st.days[d.day] ||= {}; k[d.id] = { done: d.done, min: d.min || 0 }; st.minutes += d.min || 0; break; }
+  }
+  return st;
+}
+export const reduce = events => [...events].sort((a, b) => a.ts - b.ts || (a.id < b.id ? -1 : 1)).reduce(applyEvent, newState());
+
+// ---------- score ----------
+// Expected exam result, not just what is proven: a guess is worth the learner's own hit rate on guesses whether it happened to be right or wrong,
+// so luck moves nothing. Skills are averaged by how often the exam asks them, not by how often they were practised (practice goes to weak ones).
+const rate = (right, n, prior) => (right + 12 * prior) / (n + 12);
+const worth = (st, x) => x.m || x.c === SURE ? +x.ok : x.c === UNSURE ? (x.ok + rate(st.conf.unsureRight, st.conf.unsure, .5)) / 2 : rate(st.conf.guessRight, st.conf.guess, .25);
+const aged = (x, now) => x.w * Math.pow(.5, Math.max(0, now - x.ts) / (12 * DAY));
+const mean = (st, ev, now, m0, w0) => { let a = m0 * w0, W = w0; for (const x of ev) { const w = aged(x, now); a += w * worth(st, x); W += w; } return { m: a / W, W }; };
+export function sectionEstimate(st, id, now) {
+  const ev = st.sections[id]?.ev || [], person = mean(st, Object.values(st.sections).flatMap(s => s.ev), now, .45, 8).m, sec = mean(st, ev, now, person, 2.5);
+  const own = ev.filter(x => !x.m), full = mean(st, ev.filter(x => x.m), now, 0, 0), by = {}; for (const x of own) (by[x.k] ||= []).push(x);
+  let a = 0, F = 0; for (const l of Object.values(by)) { a += l[0].f * mean(st, l, now, sec.m, 2).m; F += l[0].f; }
+  const W1 = sec.W - full.W, t = clamp((W1 * (F ? a / F : sec.m) + (full.W ? full.W * full.m : 0)) / sec.W, 0, 1);
+  const sure = ev.reduce((x, e) => x + (e.ok && e.c === SURE ? aged(e, now) : 0), 0) / (sec.W - 1.5);
+  return { t, sd: Math.sqrt(t * (1 - t) / (sec.W + 1)), n: ev.length, solid: Math.min(t, sure) }; // solid: share answered right AND sure
+}
+export function scoreEstimate(st, now = Date.now()) {
+  let m = 0, v = 0, measured = 0; const by = {};
+  for (const s of SECTIONS) {
+    const e = sectionEstimate(st, s.id, now); by[s.id] = { ...e, exp: e.t * s.n };
+    m += s.n * e.t; v += s.n * e.t * (1 - e.t) + (s.n * e.sd) ** 2; if (e.n >= 3) measured += s.n;
+  }
+  const sd = Math.sqrt(v + (Object.values(st.sections).some(s => s.ev.some(x => x.m)) ? 1.5 : 3) ** 2), /* our own questions may be a little easier or harder than the real ones */ q = x => clamp(Math.round(x), 0, 80) * 1.25;
+  return { mid: q(m), low: q(m - 1.28 * sd), high: q(m + 1.28 * sd), correct: m, by, ready: measured >= 70 };
+}
+export function mockResult(mock, key) {
+  const by = {}; let right = 0;
+  for (let i = 0; i < 80; i++) {
+    const s = sectionOfQuestion(i + 1), r = by[s] ||= { right: 0, n: 0, unsureRight: 0, blank: 0 };
+    r.n++; const a = mock.answers[i];
+    if (!a || a === '-') r.blank++;
+    else if (a === key[i]) { r.right++; right++; if (mock.marks?.includes(i + 1)) r.unsureRight++; }
+  }
+  return { right, score: right * 1.25, by, solid: right - Object.values(by).reduce((a, r) => a + r.unsureRight, 0) };
+}
+
+// ---------- vocabulary check with invented words ----------
+export function vocabScore(real, realYes, fake, fakeYes) {
+  const h = realYes / real, f = fakeYes / fake;
+  return { h, f, known: f >= 1 ? 0 : clamp((h - f) / (1 - f), 0, 1), reliable: f <= .25 };
+}
+
+// ---------- spaced cards, capped by the exam date ----------
+export const STEPS = [10 / 1440, 1, 2, 4, 7, 11];
+export const startOfDay = t => { const d = new Date(t); d.setHours(4, 0, 0, 0); if (d > t) d.setDate(d.getDate() - 1); return +d; };
+export function gradeCard(c, g, ts, examDate) {
+  const n = { box: 0, reps: 0, lapses: 0, ...c };
+  n.reps++; n.last = ts;
+  if (g === 0) { if (n.box > 1) n.lapses++; n.box = 0; }
+  else if (g === 1) n.box = Math.max(1, n.box);
+  else n.box = Math.min(STEPS.length - 1, n.box + (g === 3 ? 2 : 1));
+  const step = STEPS[n.box];
+  n.due = step < 1 ? ts + step * DAY : startOfDay(ts) + step * DAY;
+  if (examDate) { const last = startOfDay(+new Date(examDate + 'T12:00')) - DAY; if (n.due > last && ts < last - DAY * .5) n.due = last; }
+  return n;
+}
+export const dueCards = (st, now) => Object.entries(st.cards).filter(([, c]) => c.due <= now).sort((a, b) => a[1].due - b[1].due).map(([w]) => w);
+export const dueErrors = (st, now) => Object.entries(st.items).filter(([, i]) => i.box !== undefined && i.due <= now).sort((a, b) => a[1].due - b[1].due).map(([id]) => id);
+
+// ---------- what to work on ----------
+export function priorities(st, now) {
+  return SECTIONS.map(s => { const e = sectionEstimate(st, s.id, now); return { id: s.id, lost: s.n * (1 - e.t), t: e.t, n: e.n }; }).sort((a, b) => b.lost - a.lost);
+}
+export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false }) {
+  const pool = bank.filter(i => (!sec || i.sec === sec) && (!skill || i.skill === skill) && (allowSeen || !st.items[i.id]));
+  const weak = i => { const s = st.skills[i.skill]; return s ? 1 - s.p : .7; };
+  if (sec && !skill && pool.some(i => i.pass)) { // questions on one passage are always taken together
+    const g = new Map(); for (const i of pool) g.has(i.pass) ? g.get(i.pass).push(i) : g.set(i.pass, [i]);
+    const out = []; for (const a of [...g.values()].map(a => ({ a, k: a.reduce((x, i) => x + weak(i), 0) / a.length + rnd(hash(a[0].pass) + seed) * .5 })).sort((x, y) => y.k - x.k).map(x => x.a)) { if (out.length && out.length + a.length > n + 1) break; out.push(...a); }
+    return out;
+  }
+  return pool.map(i => ({ i, k: weak(i) + rnd(hash(i.id) + seed) * .5 })).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.i);
+}
+export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+export const rnd = a => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+export function shuffle(arr, seed) { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd(seed + i * 7919) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
