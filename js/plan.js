@@ -31,7 +31,7 @@ export function dayPlan(x) {
     return { title: 'Seviye testi', note: 'Cevapları test sonunda bile göstermiyorum; amaç ölçmek. Bölümler arasında mola ver, istersen iki güne yay.', blocks: [...B.filter(b => !b.last), ...B.filter(b => b.last)] };
   }
   // the day the level test ends: what is left of the day, not a second full plan on top of it
-  const t0 = +new Date(today + 'T00:00'), spent = diagLeft.reduce((t, d, i) => t + (C.items.some(q => q.set === 'diag' && q.ses === d.n && st.items[q.id]?.first >= t0) ? DIAG[i][1] : 0), 0);
+  const t0 = +new Date(today + 'T04:00'), spent = diagLeft.reduce((t, d, i) => t + (C.items.some(q => q.set === 'diag' && q.ses === d.n && st.items[q.id]?.first >= t0) ? DIAG[i][1] : 0), 0);
   if (spent >= H * .5) {
     diagLeft.forEach((d, i) => { if (C.items.some(q => q.set === 'diag' && q.ses === d.n && st.items[q.id]?.first >= t0)) add({ id: 'd' + d.n, title: DIAG[i][0], sub: 'Tamamlandı', min: DIAG[i][1], go: 'diag', arg: d.n, done: true }); });
     if (C.lessons.some(l => l.id === 'kisa-yol')) add({ id: 'kisa', title: 'Kısa yol', sub: '240 gerçek sorudan çıkan kısa kurallar', min: 8, go: 'lesson', les: 'kisa-yol', done: !!st.lessons['kisa-yol'] });

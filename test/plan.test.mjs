@@ -38,3 +38,11 @@ for (const o of [{}, { booklets: false }, { hours: 2 }, { hours: 6 }, { hours: 1
   if (H >= 240) assert.equal(st.mocks.length, o.booklets === false ? 2 : 5);
 });
 if (process.argv.includes('--show')) simulate({ log: console.log });
+
+test('work after midnight belongs to the day that ends at 04:00', () => {
+  const st = E.newState(); let n = 0, t = +new Date('2026-12-28T20:00'); const rec = (kind, data) => E.applyEvent(st, { id: 'g' + ++n, ts: t += 20000, kind, data });
+  rec('profile', { examDate: '2027-01-16', hours: 4, booklets: true }); rec('vocab', { known: .7, no: [] });
+  t = +new Date('2026-12-29T00:10'); C.diag.flat().forEach(q => rec('ans', { item: q.id, skill: q.skill, sec: q.sec, ok: true, conf: 2, ms: 20000, ctx: 'diag', words: 30, choice: 0 }));
+  assert.ok(t < +new Date('2026-12-29T04:00')); const diagLeft = C.diag.map((l, i) => ({ n: i + 1, left: 0, all: l.length })), plan = (today, at) => dayPlan({ st, C, now: +new Date(at), today, diagLeft, verifyLeft: 0, due: 0, errors: 0 }).title;
+  assert.equal(plan('2026-12-28', '2026-12-29T03:00'), 'Seviye testi bitti'); assert.notEqual(plan('2026-12-29', '2026-12-29T10:00'), 'Seviye testi bitti');
+});
