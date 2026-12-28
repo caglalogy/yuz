@@ -1,5 +1,5 @@
 // Full-screen work surfaces: questions, cards, lessons, vocabulary check, answer sheet.
-import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, quiet, canSpeak, around } from './ui.js';
+import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, tell, keep, quiet, canSpeak, around } from './ui.js';
 import * as E from './engine.js';
 import { prefs } from './store.js';
 const L = 'ABCDE', root = () => $('#run');
@@ -170,7 +170,7 @@ export function vocabCheck({ list, done }) {
 
 // ---------- narrated lessons ----------
 export function lesson({ les, done }) {
-  let i = 0, stop = () => { }, on = prefs.get('yuz.voice') !== false && canSpeak, ended = false, tm;
+  let i = 0, stop = () => { }, can = canSpeak || les.scenes.some(s => s.a), on = prefs.get('yuz.voice') !== false && can, ended = false, tm;
   open({ onClose: () => { stop(); clearTimeout(tm); done(ended); } }); cleanup = () => { stop(); clearTimeout(tm); };
   const S = les.scenes, parts = s => {
     let h = s.big ? `<h1>${rich(s.big)}</h1>` : '';
@@ -179,12 +179,13 @@ export function lesson({ les, done }) {
     if (s.list) h += `<${s.ordered ? 'ol' : 'ul'}>${s.list.map(x => `<li>${rich(x).replace(/«(.+?)»/g, '<i lang="en">$1</i>')}</li>`).join('')}</${s.ordered ? 'ol' : 'ul'}>`;
     return h + `<p class="cap" id="cap">${esc(s.say).replace(/«(.+?)»/g, '<i lang="en">$1</i>')}</p>`;
   };
-  const foot = () => { $('#f').innerHTML = `<button class="alt" id="bk" ${i ? '' : 'disabled'}>Geri</button><button class="alt" id="vo" aria-pressed="${on}">${on ? 'Sesi kapat' : 'Sesli anlat'}</button><button class="go" id="nx">${i === S.length - 1 ? 'Bitir' : 'İleri'}</button>`; if (!canSpeak) $('#vo').remove(); $('#bk').onclick = () => go(i - 1); $('#nx').onclick = () => go(i + 1); if ($('#vo')) $('#vo').onclick = () => { on = !on; prefs.set('yuz.voice', on); stop(); foot(); if (on) voice(); }; };
-  const voice = () => { stop = speak(S[i].say, { done: ok => { if (ok && on && S[i].quiz === undefined && i < S.length - 1) tm = setTimeout(() => go(i + 1), 900); } }); };
+  const foot = () => { $('#f').innerHTML = `<button class="alt" id="bk" ${i ? '' : 'disabled'}>Geri</button><button class="alt" id="vo" aria-pressed="${on}">${on ? 'Sesi kapat' : 'Sesli anlat'}</button><button class="go" id="nx">${i === S.length - 1 ? 'Bitir' : 'İleri'}</button>`; if (!can) $('#vo').remove(); $('#bk').onclick = () => go(i - 1); $('#nx').onclick = () => go(i + 1); if ($('#vo')) $('#vo').onclick = () => { on = !on; prefs.set('yuz.voice', on); stop(); foot(); if (on) voice(); }; };
+  let kept = false; // the whole lesson is stored the first time it is heard, from the scene on screen onwards
+  const voice = () => { if (!kept) { kept = true; keep(...[...S.slice(i), ...S.slice(0, i)].flatMap(s => [s.a, s.b])); } stop = tell(S[i].say, S[i].a, { done: ok => { if (ok && on && S[i].quiz === undefined && i < S.length - 1) tm = setTimeout(() => go(i + 1), 900); } }); };
   const go = k => {
     clearTimeout(tm); stop(); if (k >= S.length) { ended = true; return close(); } i = Math.max(0, k); setP((i + 1) / S.length); $('#clock').textContent = i + 1 + '/' + S.length;
     $('#w').innerHTML = `<div class="scene">${parts(S[i])}</div>`; foot(); top();
-    $('#w').querySelectorAll('button.opt').forEach(b => b.onclick = () => { stop(); $('#w').querySelectorAll('button.opt').forEach(x => { x.disabled = true; if (+x.dataset.k === S[i].quiz) x.classList.add('right'); else if (x === b) x.classList.add('wrong'); }); $('#cap').textContent = S[i].after || ''; if (on && S[i].after) stop = speak(S[i].after); });
+    $('#w').querySelectorAll('button.opt').forEach(b => b.onclick = () => { stop(); $('#w').querySelectorAll('button.opt').forEach(x => { x.disabled = true; if (+x.dataset.k === S[i].quiz) x.classList.add('right'); else if (x === b) x.classList.add('wrong'); }); $('#cap').textContent = S[i].after || ''; if (on && S[i].after) stop = tell(S[i].after, S[i].b); });
     if (on) voice();
   };
   onKey = e => { if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(i + 1); } if (e.key === 'ArrowLeft') go(i - 1); };

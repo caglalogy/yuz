@@ -41,7 +41,7 @@ const load = () => voices = synth?.getVoices() || []; load(); synth?.addEventLis
 const pick = l => { const v = voices.filter(v => v.lang.replace('_', '-').startsWith(l)); const good = /premium|enhanced|siri|gelişmiş|daniel|serena|kate|samantha|yelda|google/i; return v.find(x => good.test(x.name)) || v[0]; };
 export const canSpeak = !!synth;
 // one voice at a time: whatever replaces or leaves the page silences it, including the parts still waiting in line
-let turn = 0; export const quiet = () => { turn++; synth?.cancel(); };
+let turn = 0, tape; export const quiet = () => { turn++; synth?.cancel(); tape?.pause(); };
 export function speak(text, { lang = 'tr', rate = 1, done } = {}) {
   if (!synth) { done?.(false); return () => { }; }
   quiet(); const mine = turn;
@@ -54,4 +54,16 @@ export function speak(text, { lang = 'tr', rate = 1, done } = {}) {
   };
   next(0);
   return () => { if (mine === turn) quiet(); };
+}
+
+// ---------- recorded narration: one clip per scene, named by a hash of its text ----------
+// one audio element for everything: iPhones let it go on by itself only after a tap has started it once
+const clip = h => `ses/${h}.m4a`;
+export async function keep(...l) { try { const c = await caches.open('yuz-ses'); for (const h of l) if (h && !await c.match(clip(h))) await c.add(clip(h)); } catch { } } // stored for offline use, and ready before its turn
+export function tell(text, h, { done } = {}) {
+  if (!h) return speak(text, { done });
+  quiet(); const mine = turn, a = tape ||= new Audio(), other = () => { if (mine === turn) canSpeak ? speak(text, { done }) : done?.(false); }; // no connection and not stored: the voice of the device reads it
+  a.onended = () => { if (mine === turn) done?.(true); }; a.onerror = other; a.src = clip(h);
+  a.play().catch(e => { if (mine === turn && e.name !== 'NotAllowedError') other(); });
+  return quiet;
 }

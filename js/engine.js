@@ -45,7 +45,7 @@ const WEIGHT = { diag: 1, verify: 1, mock: 2, prova: 1.5, drill: .6, review: 0 }
 
 export const newState = () => ({ added: {},
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
-  topics: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
+  topics: {}, ders: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
   answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
 });
 
@@ -78,7 +78,7 @@ export function applyEvent(st, e) {
       }
       break;
     }
-    case 'plan': { const k = d.round ? `${d.day}~${d.round}` : d.day; if (!st.plans[k] || (st.plans[k].path || '') !== (d.path || '')) st.plans[k] = d; break; } // first plan of the day wins, on every device, until the learner takes the other path
+    case 'plan': { const k = d.round ? `${d.day}~${d.round}` : d.day; if (!st.plans[k] || (st.plans[k].path || '') !== (d.path || '') || (st.plans[k].v || 1) < (d.v || 1)) st.plans[k] = d; break; } // first plan of the day wins, on every device, until the learner takes the other path or the plan gets a new form
     case 'vocab': st.vocab = { ...d, ts: e.ts }; break;
     case 'card': st.cards[d.w] = gradeCard(st.cards[d.w], d.g, e.ts, st.profile.examDate); break;
     case 'mock':
@@ -92,6 +92,7 @@ export function applyEvent(st, e) {
     case 'lesson': st.lessons[d.id] = e.ts; break;
     case 'add': if (d.on) st.added[d.w] = { ts: e.ts, ...(d.c && { c: d.c }) }; else delete st.added[d.w]; break; // a word tapped in a text; c: its own card when the deck does not have it
     case 'topic': st.topics[d.id] = gradeTopic(st.topics[d.id], d, e.ts, st.profile.examDate); break;
+    case 'ders': (st.ders[d.id] ||= {})[d.k] = { right: d.right, n: d.n, ts: e.ts, ...(d.w !== undefined && { w: d.w }) }; break; // one stage of a lesson: how many of its activities were right
     case 'feed': { // the swipe game: remembered so that cards rotate and shaky words come up sooner, never used as proof of knowledge
       const f = st.feed, k = f.days[startOfDay(e.ts)] ||= { n: 0, right: 0 }; f.n++; k.n++; if (d.ok) { f.right++; k.right++; f.best = Math.max(f.best, ++f.run); } else f.run = 0;
       if (d.id) f.seen[d.id] = { ok: !!d.ok, last: e.ts }; if (d.w) shaky(st, d.w, d.ok); break;
@@ -177,7 +178,15 @@ export function pickQuick(t) {
   const by = k => t.test.map((q, i) => ['t' + i, q]).filter(([, q]) => q.t === k), l = ['write', 'err', 'mc'].map(by), out = []; // two of each kind while they last
   for (let i = 0; out.length < 6 && i < t.test.length; i++) for (const x of l) if (x[i] && out.length < 6) out.push(x[i]); return out;
 }
-export const topicState = (t, read) => !t ? read ? 'okundu' : 'yeni' : t.score < PASS ? 'calisiliyor' : t.days.length >= 2 ? 'oturdu' : 'iyi';
+// a topic counts as studied when all of its stations are done or its test was taken
+export const learned = (st, t) => ['gor', ...t.st.map((_, i) => i + 1)].every(k => st.ders[t.id]?.[k]);
+export const studied = (st, t) => !!st.topics[t.id] || learned(st, t);
+// a grammar question is asked only after its topics were studied; after a level test also where the learner has shown the skill
+export function fair(st, topics, soon = []) {
+  const ok = new Set([...topics.filter(t => studied(st, t)).map(t => t.id), ...soon]), measured = st.profile.path !== 'sifir';
+  return i => i.sec !== 'gramer' || !i.top || i.top.every(id => ok.has(id)) || measured && (st.skills[i.skill]?.p ?? 0) >= .7;
+}
+export const topicState = (t, read, begun) => !t ? read ? 'okundu' : begun ? 'basladi' : 'yeni' : t.score < PASS ? 'calisiliyor' : t.days.length >= 2 ? 'oturdu' : 'iyi';
 export const dueTopics = (st, now) => Object.entries(st.topics).filter(([, t]) => t.due <= now).sort((a, b) => a[1].due - b[1].due).map(([id]) => id);
 
 export const dueCards = (st, now) => Object.entries(st.cards).filter(([, c]) => c.due <= now).sort((a, b) => a[1].due - b[1].due).map(([w]) => w);
@@ -187,8 +196,8 @@ export const dueErrors = (st, now) => Object.entries(st.items).filter(([, i]) =>
 export function priorities(st, now) {
   return SECTIONS.map(s => { const e = sectionEstimate(st, s.id, now); return { id: s.id, lost: s.n * (1 - e.t), t: e.t, n: e.n }; }).sort((a, b) => b.lost - a.lost);
 }
-export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false, easy = false }) {
-  const pool = bank.filter(i => (!sec || i.sec === sec) && (!skill || [].concat(skill).includes(i.skill)) && (allowSeen || !st.items[i.id]));
+export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false, easy = false, only }) {
+  const pool = bank.filter(i => (!only || only(i)) && (!sec || i.sec === sec) && (!skill || [].concat(skill).includes(i.skill)) && (allowSeen || !st.items[i.id]));
   const weak = i => { const s = st.skills[i.skill]; return (s ? 1 - s.p : .7) + (easy ? (3 - (i.lvl || 3)) * .25 : 0); };
   if (sec && !skill && pool.some(i => i.pass)) { // questions on one passage are always taken together
     const g = new Map(); for (const i of pool) g.has(i.pass) ? g.get(i.pass).push(i) : g.set(i.pass, [i]);

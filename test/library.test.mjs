@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
-import * as E from '../js/engine.js'; import { dayPlan, topicFor } from '../js/plan.js';
+import * as E from '../js/engine.js'; import { needQueue, parts } from '../js/plan.js'; import { check, index } from '../tools/ders.mjs';
 const load = n => JSON.parse(fs.readFileSync(new URL('../data/' + n + '.json', import.meta.url)));
 const T = load('topics'), F = load('feed'), W = load('words'), SK = load('skills'), LES = load('lessons'), day = (d, h = 10) => +new Date('2026-12-28T00:00') + d * E.DAY + h * 36e5;
 const ev = (kind, data, ts) => ({ id: Math.random().toString(36), ts, kind, data }), S = l => E.reduce([ev('profile', { examDate: '2027-01-16', hours: 4 }, day(0, 0)), ...l]);
@@ -29,9 +29,17 @@ test('a word counts as learned only after answers on different days', () => {
   const c = (g, d) => ev('card', { w: 'emerge', g }, day(d)); assert.equal(E.wordState(undefined), 'yeni');
   assert.equal(E.wordState(S([c(3, 0)]).cards.emerge), 'ogreniyor'); assert.equal(E.wordState(S([c(3, 0), c(2, 2)]).cards.emerge), 'ogrendin'); assert.equal(E.wordState(S([c(3, 0), c(2, 2), c(0, 6)]).cards.emerge), 'ogreniyor');
 });
-test('the plan offers the needed topic first and moves on when it passed', () => {
-  const C = { topics: T.list }; let st = E.newState(); const a = topicFor(st, C, 'g-perfect'); assert.equal(a.level, 1); assert.equal(a.skills[0], 'g-perfect');
-  E.applyEvent(st, ev('topic', { id: a.id, right: 12, n: 12 }, day(0))); assert.notEqual(topicFor(st, C, 'g-perfect')?.id, a.id);
+test('the plan offers the needed lesson first and moves on when it is done', () => {
+  const C = { topics: T.list, skills: SK, items: load('items') }, st = S([]), miss = (id, n) => { for (const i of C.items.filter(i => i.top?.[0] === id && i.set === 'diag').slice(0, n)) E.applyEvent(st, ev('ans', { item: i.id, skill: i.skill, sec: i.sec, ok: false, conf: 0, ms: 9000, ctx: 'diag' }, day(0))); };
+  for (const s of Object.keys(SK)) if (s.startsWith('g-')) st.skills[s] = { p: .9, seen: 5, sureRight: 4, wrong: 0, days: [1, 2] }; st.skills['g-passive'].p = .2; miss('p-edilgen', 3);
+  assert.equal(needQueue(st, C)[0].id, 'p-edilgen'); const t = needQueue(st, C)[0];
+  const [p] = parts(st, [t], t.a); assert.equal(p[0], 'a'); assert.deepEqual(p[3], ['gor', ...t.st.map((_, i) => String(i + 1))]);
+  const short = parts(st, [t], 20)[0]; assert.ok(short[2] <= 23 && short[3].length < p[3].length, 'a long lesson can be spread'); for (const k of short[3]) E.applyEvent(st, ev('ders', { id: t.id, k, right: 3, n: 4 }, day(0))); assert.equal(needQueue(st, C)[0].id, t.id, 'a lesson that was begun goes on'); assert.equal(parts(st, [t], 99)[0][3][0], String(+short[3].at(-1) + 1));
+  E.applyEvent(st, ev('topic', { id: t.id, right: 12, n: 12 }, day(0))); assert.notEqual(needQueue(st, C)[0].id, t.id);
+});
+test('grammar questions wait for their lesson', () => {
+  const items = load('items').filter(i => i.sec === 'gramer'), st = S([ev('profile', { examDate: '2027-01-16', hours: 4, path: 'sifir' }, day(0, 0))]); for (const i of items) assert.ok(i.top?.length && i.top.every(id => T.list.some(t => t.id === id)), i.id + ' belongs to no lesson');
+  assert.equal(items.filter(E.fair(st, T.list)).length, 0); E.applyEvent(st, ev('topic', { id: 'p-edilgen', right: 11, n: 12 }, day(0))); const l = items.filter(E.fair(st, T.list)); assert.ok(l.length >= 4 && l.every(i => i.top.every(x => x === 'p-edilgen')));
 });
 
 test('every matching round has exactly one solution', async () => {
@@ -47,9 +55,20 @@ test('every matching round has exactly one solution', async () => {
 const Q = q => { if (q.t === 'mc') { assert.ok(q.ans >= 0 && q.ans < q.opts.length, q.q); assert.equal(new Set(q.opts).size, q.opts.length, q.q); } else if (q.t === 'write') { assert.equal(q.q.split('----').length, 2, q.q); assert.ok(q.ans.length); } else { const n = q.q.match(/\[\[.+?\]\]/g).length; assert.ok(q.t === 'err' && n >= 3 && q.ans < n && q.fix, q.q); } assert.ok(q.why, q.q); };
 test('the library is complete', () => {
   assert.equal(T.list.length, 36); assert.equal(new Set(T.list.map(t => t.id)).size, 36); const all = [];
-  for (const t of T.list) { assert.ok(T.groups[t.group], t.id); assert.ok(!t.les || LES.some(l => l.id === t.les), t.id); for (const s of t.skills) assert.ok(SK[s], t.id + ' ' + s); assert.equal(t.test.length, 12, t.id); assert.ok(t.parts.length >= 4 && t.parts.every(p => p.check && p.blocks.length)); const q = [...t.warm, ...t.parts.map(p => p.check), ...t.test]; q.forEach(Q); all.push(...q.map(x => x.q)); for (const p of t.parts) for (const b of p.blocks) if (b.t === 'ex') for (const h of b.hl || []) assert.ok(b.en.includes(h), h); }
+  for (const t of T.list) { assert.ok(T.groups[t.group], t.id); assert.ok(!t.les || LES.some(l => l.id === t.les), t.id); for (const s of t.skills) assert.ok(SK[s], t.id + ' ' + s); assert.equal(t.test.length, 12, t.id); assert.ok(t.parts.length >= 4 && t.parts.every(p => p.check && !p.blocks)); const q = [...t.warm, ...t.parts.map(p => p.check), ...t.test]; q.forEach(Q); all.push(...q.map(x => x.q)); }
   assert.equal(new Set(all).size, all.length, 'no question twice');
   for (const s of Object.keys(SK).filter(s => s.startsWith('g-'))) assert.ok(T.list.some(t => t.skills.includes(s)), s + ' has no topic');
+});
+const lesson = id => JSON.parse(fs.readFileSync(new URL(`../data/ders/${id}.json`, import.meta.url))), english = L => { // every English sentence a lesson asks or shows
+  const out = [], add = s => { const x = s.replace(/\[\[|\]\]|\*\*/g, '').trim(); if (x.split(' ').length > 5) out.push(x); }; const go = b => { if (b.t === 'ex') add(b.en); if (b.t === 'ladder') b.list.forEach(x => add(x[0])); if (b.t === 'vs') { add(b.a.en); add(b.b.en); } if (b.t === 'trap') add(b.right); if (['mc', 'write', 'err', 'walk'].includes(b.t) && !/[çğıöşüİ]/i.test(b.q)) add(b.q); if (b.t === 'sort') b.items.forEach(x => add(x[0])); if (b.t === 'more') b.flow.forEach(go); };
+  [...L.scene.flow, ...L.st.flatMap(z => z.flow), ...L.read.flow, ...L.make].forEach(go); L.exam.forEach(q => add(q.q)); return out;
+};
+test('every lesson is complete, and what the app loads at start agrees with it', () => {
+  const files = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), seen = new Map(), tests = new Set(T.list.flatMap(t => [...t.warm, ...t.parts.map(p => p.check), ...t.test].map(q => q.q.replace(/\[\[|\]\]/g, ''))));
+  for (const t of T.list) {
+    const L = lesson(t.id); assert.deepEqual(check(L, t), [], t.id); assert.deepEqual(index(L, t), { st: t.st, oku: t.oku, map: t.map, mins: t.mins }, t.id + ': run tools/ders.mjs build'); assert.equal(t.min, t.a + t.b); assert.ok(t.min >= 25 && t.min <= 90, t.id + ' takes ' + t.min); assert.ok(files.includes(t.id), t.id + ' is not stored for offline use');
+    assert.ok(new Set(t.map).size >= t.st.length - 2, t.id + ': most stations are tested'); for (const s of new Set(english(L))) { assert.ok(!seen.has(s), `${t.id} and ${seen.get(s)}: ${s}`); seen.set(s, t.id); assert.ok(!tests.has(s), t.id + ' gives away a test question: ' + s); }
+  }
 });
 test('game cards are sound', () => {
   assert.ok(F.length > 380); assert.equal(new Set(F.map(c => c.id)).size, F.length); const ids = new Set(T.list.map(t => t.id));
@@ -71,6 +90,7 @@ test('every word of every text opens', () => {
     const d = dictionary({ deck: W }, G), miss = new Map(), see = (t, p) => { const T = tokens(t.replace(/\[\[|\]\]/g, '')); T.forEach((w, i) => { const r = d.look(T, i, p); if (!r.word && !r.group) miss.set(w, (miss.get(w) || 0) + 1); else for (const x of [r.word, r.group]) if (x) assert.ok(x.h && x.pos && x.tr, w); }); };
     for (const id in P) { assert.ok(G.p[id], id + ' was read'); see(P[id].text, G.p[id]); for (const [s] of G.p[id].ph) assert.ok(P[id].text.replace(/’/g, "'").includes(s.replace(/’/g, "'")), id + ': ' + s); }
     for (const q of I) { if (q.stem && !TR.test(q.stem)) see(q.stem); for (const o of q.opts) if (!TR.test(o)) see(o); }
+    for (const t of T.list) for (const x of [lesson(t.id).scene.text, lesson(t.id).read.text]) { const K = tokens(x), raw = x.match(/[\p{L}]+(?:['’-][\p{L}]+)*/gu); K.forEach((w, i) => { const r = d.look(K, i); assert.ok(r.word || r.group || /^\p{Lu}/u.test(raw[i]) || w.length < 2, `${t.id}: no meaning for ${w}`); }); }
     const odd = [...miss.keys()].filter(w => w.length > 1); assert.ok(odd.length < 260, 'only names stay without a meaning: ' + odd.length);
   });
 });
