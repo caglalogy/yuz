@@ -9,6 +9,7 @@ import * as words from './words.js';
 import * as play from './play.js';
 import * as gloss from './gloss.js';
 import * as kalip from './kalip.js';
+import * as tags from './tags.js';
 
 let C, st = E.newState(), events = [];
 const view = $('#view'), today = () => dayKey();
@@ -37,7 +38,7 @@ function startItems(items, { ctx = 'drill', feedback = true, total, offset, afte
   if (!items.length) { toast('Bu bölümde yeni soru kalmadı.'); after?.(false); return; }
   // questions that share a passage stay together
   const g = new Map(); for (const i of items) { const k = i.pass || i.id; g.has(k) ? g.get(k).push(i) : g.set(k, [i]); }
-  run.questions({ items: [...g.values()].flatMap(a => a.sort((x, y) => (x.k || 0) - (y.k || 0))), passages: C.passages, feedback, ctx, seed, record, hint, tap, why: (item, r) => rec('why', { item, r }), total, offset, ...more, done: (res, full) => { render(); if (res.length && !(more.report && full)) summary(res, full, after); else after?.(full); } });
+  run.questions({ items: [...g.values()].flatMap(a => a.sort((x, y) => (x.k || 0) - (y.k || 0))), passages: C.passages, feedback, ctx, seed, record, hint, often, tap, why: (item, r) => rec('why', { item, r }), total, offset, ...more, done: (res, full) => { render(); if (res.length && !(more.report && full)) summary(res, full, after); else after?.(full); } });
 }
 function summary(res, full, after) {
   const ok = res.filter(r => r.ok).length, solid = res.filter(r => r.ok && r.conf === 2).length, lucky = ok - solid, sure = res.filter(r => r.conf === 2).length;
@@ -45,6 +46,9 @@ function summary(res, full, after) {
 }
 // after a mistake the short card of the topic is one tap away, without leaving the questions
 const hint = q => { const m = [C.tur.find(t => t.sec === q.sec), C.tur.find(t => t.id === METHOD[q.sec])].find(t => t && E.studied(st, t)); if (m) return `<details class="hint"><summary>Yöntemi hatırla: ${esc(m.title)}</summary><ul>${m.pocket.map(x => `<li>${md(x)}</li>`).join('')}</ul></details>`; const t = C.topics.find(t => t.id === q.top?.[0]) || C.topics.find(t => t.skills[0] === q.skill && t.level === 1) || C.topics.find(t => t.skills[0] === q.skill); return t && q.sec === 'gramer' ? `<details class="hint"><summary>Konuyu hatırla: ${esc(t.title)}</summary><ul>${t.pocket.map(x => `<li>${md(x)}</li>`).join('')}</ul></details>` : ''; };
+// how often the fault of this option was among the last mistakes, this one included, and where it is taught
+const often = (q, o) => { const g = tags.tally(events, C.byId).find(g => g.id === tags.groupOf(q).id), c = tags.codes(q, o)[0]; return { n: g.top.find(x => x[0] === c)?.[1] || 0, of: g.n, at: stop(g.by[c][1]) }; };
+const stop = at => { const [id, k] = at.split('-'), t = C.tur.find(t => t.id === id); return `${esc(t.title)}, ${k}. durak`; };
 const studyWords = l => { const t = Date.now(), ok = new Set(l.filter(w => !st.cards[w] || st.cards[w].due <= t)); // answering early proves little, so only a mistake counts then
   run.cards({ queue: l.filter(w => st.cards[w]), fresh: l.filter(w => !st.cards[w]), maxMiss: 99, words: C.W, boxes: w => st.cards[w]?.box, record: (w, g) => { if (!g || ok.has(w)) rec('card', { w, g }); }, done: n => { render(); if (n) toast(`${n} kart sordum.`); } }); };
 const zero = () => st.profile.path === 'sifir';
@@ -161,7 +165,7 @@ const screens = {
     <section class="facts"><div><b>${k}/${all.length}</b>beceri kanıtlandı${mu ? `, ${mu} tanesi muhtemel` : ''}</div><div><b>${cf.sure ? '%' + Math.round(100 * cf.sureRight / cf.sure) : '–'}</b>"Eminim" dediğinde doğru</div><div><b>${cf.unsureRight + cf.guessRight}</b>doğru, bilgi sayılmadı</div><div><b>${st.vocab.known !== undefined ? '%' + Math.round(st.vocab.known * 100) : '–'}</b>sınav kelimelerini tanıma</div></section>
     ${st.vocab.known !== undefined && !st.vocab.reliable ? '<p class="note" style="margin-top:1rem">Kelime taramasında uydurma kelimelerin dörtte birinden fazlasına "Biliyorum" dedin. Bu yüzden kelime sonucu güvenilir değil.</p>' : ''}
     <section><h2>Puan nerede?</h2><div class="list">${E.SECTIONS.map(s => { const e = sc.by[s.id], t = st.times[s.id]; return `<div class="row"><span class="o">${s.n}</span><span class="t">${esc(s.name)}</span><span class="n">${e.n >= 3 ? `${fmt(Math.round(e.t * s.n * 10) / 10)} / ${s.n}` : 'ölçülmedi'}</span><span class="s">${t?.length >= 3 ? `Soru başına ${Math.round(med(t) / 1000)} sn, hedef ${s.sec} sn` : `Hedef: soru başına ${s.sec} sn`}</span><span class="bar"><i style="width:${e.n >= 3 ? 100 * e.t : 0}%"></i></span></div>`; }).join('')}</div></section>
-    ${reasons()}<section><h2>Beceri haritası</h2><p class="soft small" style="margin-bottom:.8rem">"Kanıtlandı" demem için üç farklı soruda, iki ayrı günde, emin olarak doğru yapman gerekir. Şans yetmez.</p><div class="key" style="margin:0 0 1rem">${Object.entries(BIL).map(([c, t]) => `<b class="chip ${c}" style="font-weight:500">${t}</b>`).join('')}</div>${E.SECTIONS.filter(s => by[s.id]).map(s => `<h3 style="margin:1.1rem 0 .5rem">${esc(s.name)}</h3><div class="chips">${by[s.id].map(([id, n, c]) => `<button class="chip ${c}" data-s="${id}" title="${BIL[c]}">${esc(n)}</button>`).join('')}</div>`).join('')}</section>`;
+    ${reasons()}${traps()}<section><h2>Beceri haritası</h2><p class="soft small" style="margin-bottom:.8rem">"Kanıtlandı" demem için üç farklı soruda, iki ayrı günde, emin olarak doğru yapman gerekir. Şans yetmez.</p><div class="key" style="margin:0 0 1rem">${Object.entries(BIL).map(([c, t]) => `<b class="chip ${c}" style="font-weight:500">${t}</b>`).join('')}</div>${E.SECTIONS.filter(s => by[s.id]).map(s => `<h3 style="margin:1.1rem 0 .5rem">${esc(s.name)}</h3><div class="chips">${by[s.id].map(([id, n, c]) => `<button class="chip ${c}" data-s="${id}" title="${BIL[c]}">${esc(n)}</button>`).join('')}</div>`).join('')}</section>`;
     view.querySelectorAll('[data-s]').forEach(e => e.onclick = () => actions.drill({ skill: e.dataset.s, n: 10 }));
   },
   hesap() {
@@ -202,6 +206,9 @@ const screens = {
 };
 const reasons = () => { const n = {}; for (const r of Object.values(st.why)) n[r] = (n[r] || 0) + 1; const t = Object.values(n).reduce((a, b) => a + b, 0), top = Object.entries(n).sort((a, b) => b[1] - a[1]); const p = st.proof;
   return t >= 5 || p.n >= 5 ? `<section><h2>Neden puan kaçıyor?</h2><div class="list">${t >= 5 ? top.map(([k, v]) => `<div class="row"><span class="o">${v}</span><span class="t">${esc(run.WHYS[k] || k)}</span><span class="n">%${Math.round(100 * v / t)}</span></div>`).join('') : ''}${p.n >= 5 ? `<div class="row"><span class="o">${p.n}</span><span class="t">Okumada kanıt cümlesini bulma</span><span class="n">%${Math.round(100 * p.hit / p.n)}</span></div>` : ''}</div></section>` : ''; };
+// what the wrong options did to the learner, and the stop of the lesson that teaches it
+const traps = () => { const l = tags.tally(events, C.byId).filter(g => g.n >= tags.FEW); if (!l.length) return '';
+  return `<section><h2>Yanlış şıklar seni nasıl kandırıyor?</h2>${l.map(g => { const [c, n] = g.top[0], clear = n > 2 && n > (g.top[1]?.[1] || 0); return `<h3 style="margin:1.1rem 0 .3rem">${g.name}</h3><p class="soft small">Son ${g.n} yanlışında ${clear ? `en sık olan: <strong>${g.by[c][0].toLocaleLowerCase('tr')}</strong>. Önce o durağa bak.` : 'öne çıkan bir tür yok.'}</p><div class="list">${g.top.slice(0, 3).map(([c, n]) => { const [name, at] = g.by[c], [id, k] = at.split('-'); return `<a class="row" href="#ders-${at}"><span class="o">${n}</span><span class="t">${name}</span><span class="n">%${Math.round(100 * n / g.n)}</span><span class="s">${stop(at)}: ${md(C.tur.find(t => t.id === id).st[k - 1][0])}</span></a>`; }).join('')}</div>`; }).join('')}</section>`; };
 const provas = () => { const g = {}; for (const i of C.items) if (i.set.startsWith('prova')) (g[i.set] ||= []).push(i); return Object.entries(g).sort(); };
 
 // ---------- account ----------

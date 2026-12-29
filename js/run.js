@@ -2,6 +2,7 @@
 import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, speak, tell, keep, quiet, canSpeak, around } from './ui.js';
 import * as E from './engine.js';
 import { prefs } from './store.js';
+import * as T from './tags.js';
 const L = 'ABCDE', root = () => $('#run');
 let onKey = null, cleanup = null, closing = null;
 addEventListener('keydown', e => { if (onKey && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) onKey(e); });
@@ -34,7 +35,7 @@ const WHY = [['kelime', 'Kelimeyi bilmiyordum'], ['kural', 'Kuralı bilmiyordum'
 export const WHYS = Object.fromEntries(WHY);
 // items: question objects; feedback: show the explanation after each; record(answer) stores the event
 // timed: a countdown from the exam pace of each type; twin: which earlier mistake a question answers for; report: a page with results at the end
-export function questions({ items, passages, feedback, ctx, seed, record, why, hint, tap, done, review, timed, twin = {}, report, total = items.length, offset = 0 }) {
+export function questions({ items, passages, feedback, ctx, seed, record, why, hint, often, tap, done, review, timed, twin = {}, report, total = items.length, offset = 0 }) {
   let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [];
   open({ onClose: () => done(res, false) }); cleanup = () => clearInterval(iv);
   const clock = () => { if (shown || !t0) return; const s = (Date.now() - t0) / 1000, c = $('#clock'); if (!timed) return void (c.textContent = mmss(s)); const left = E.SEC[items[i].sec].sec - s; c.textContent = left >= 0 ? mmss(left) : '+' + mmss(-left); c.classList.toggle('late', left < 0); };
@@ -48,8 +49,8 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     $('#w').querySelectorAll('.opt').forEach(b => b.onclick = () => choose(b)); top();
     if (timed) clock(); if (q.gap) insert(q, null, P);
     if (review) { // look back at an exam: everything is already answered
-      shown = true; const o = review[q.id]; explain(q, o); $('#fb').innerHTML = `<div class="fb"><h2>${o === q.ans ? 'Doğru yaptın, ama emin değildin.' : o < 0 || o === undefined ? 'Boş bırakmıştın.' : 'Yanlış yapmıştın.'}</h2><p>${rich(q.why)}</p></div>`;
-      ready(q);
+      shown = true; const o = review[q.id]; explain(q, o); $('#fb').innerHTML = `<div class="fb"><h2>${o === q.ans ? 'Doğru yaptın, ama emin değildin.' : o < 0 || o === undefined ? 'Boş bırakmıştın.' : 'Yanlış yapmıştın.'}</h2>${behind(q, o, `<p>${rich(q.why)}</p>`)}</div>`;
+      guess(q, o); ready(q);
     }
   };
   // answered: the text is no longer a test, so every word in it may be looked up
@@ -72,12 +73,23 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     if (!feedback) { i++; return draw(); }
     shown = true; explain(q, o);
     const back = timed ? 'Aynı beceriden başka bir soru gelecek.' : 'Tekrar gelecek.', head = ok ? (conf === 2 ? twin[q.id] ? 'Doğru. Önceki yanlışını düzelttin.' : 'Doğru.' : conf === 1 ? 'Doğru, ama emin değildin. ' + back : 'Şansla doğru, bilgi saymıyorum. ' + back) : conf === 2 ? 'Yanlış. Emindin, yani burada yanlış bir bilgi var.' : 'Yanlış.';
-    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}<p>${rich(q.why)}</p>${timed ? `<p class="soft small">Süren ${mmss(a.ms / 1000)}, hedef ${mmss(E.SEC[q.sec].sec)}.</p>` : ''}${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}</div>`;
+    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}${behind(q, o, `<p>${rich(q.why)}</p>${timed ? `<p class="soft small">Süren ${mmss(a.ms / 1000)}, hedef ${mmss(E.SEC[q.sec].sec)}.</p>` : ''}${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}`)}</div>`; guess(q, o);
     $('#fb').querySelectorAll('[data-w]').forEach(b => b.onclick = () => { why(q.id, b.dataset.w); $('#fb').querySelectorAll('[data-w]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     ready(q); const pin = $('.pass.box'); $('#fb').style.scrollMarginTop = pin && getComputedStyle(pin).position === 'sticky' && !matchMedia('(min-width:60rem)').matches ? pin.offsetHeight + 'px' : ''; $('#fb').scrollIntoView({ block: q.pass ? 'start' : 'nearest', behavior: 'smooth' });
   };
+  // a wrong option of a labelled type: the learner names the fault first, then the explanation opens
+  const behind = (q, o, rest) => !T.askable(q, o) ? rest : `<div id="gs" aria-live="polite">${pair(q, o)}<p><strong>${T.groupOf(q).ask}</strong> <span class="soft">Tahmin et, açıklama açılsın.</span></p><div class="chips" role="group" aria-label="${T.groupOf(q).ask}">${T.offer(q, o).map(([c, t]) => `<button class="chip" data-c="${c}">${t}</button>`).join('')}<button class="chip" data-c="">Bilmiyorum</button></div></div><div id="rest" class="fb" hidden>${rest}</div>`;
+  // the two sentences to compare stand together, because on a phone the chosen option is already out of sight
+  const pair = (q, o) => { const l = q.skill === 't-entr' ? 'tr' : 'en', two = /ceviri|yakin/.test(q.sec); return `<div class="pair"><p lang="${l}"><b aria-label="Senin şıkkın">✕</b><span>${rich(q.opts[o])}</span></p>${two ? `<p lang="${l}"><b aria-label="Doğru şık">✓</b><span>${rich(q.opts[q.ans])}</span></p>` : ''}</div>`; };
+  const guess = (q, o) => $('#fb').querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+    const c = b.dataset.c, all = T.codes(q, o), name = T.nameOf(q, o), hit = c && all.includes(c), again = often?.(q, o), much = again && again.n > 3 && again.n >= again.of / 4;
+    $('#gs').innerHTML = `<p tabindex="-1"><strong>${!c ? `${name}.` : c === all[0] ? `Evet, ${low(name)}.` : hit ? `Bu da olur. Asıl kusur: ${low(name)}.` : `Hayır, ${low(name)}.`}</strong> ${esc(q.trap[o])}</p>${much ? `<p class="soft small">Son ${again.of} yanlışında bu ${again.n}. kez oluyor. Bunu öğreten yer: ${again.at}.</p>` : ''}`;
+    $('#rest').hidden = false; note($('#w .opt.wrong'), q, o); $('#gs p').focus({ preventScroll: true });
+  });
+  const low = t => t[0].toLocaleLowerCase('tr') + t.slice(1);
+  const note = (el, q, k) => el?.querySelector('span[lang=en]').insertAdjacentHTML('beforeend', `<small lang="tr">${T.nameOf(q, k) ? `<b>${T.nameOf(q, k)}.</b> ` : ''}${esc(q.trap[k])}</small>`);
   const explain = (q, o) => {
-    $('#w').querySelectorAll('.opt').forEach(b => { const k = +b.dataset.o; b.classList.remove('on'); if (k === q.ans) b.classList.add('right'); else if (k === o) b.classList.add('wrong'); else b.style.opacity = .75; const y = q.trap?.[k]; if (y && k !== q.ans) b.querySelector('span').insertAdjacentHTML('beforeend', `<small lang="tr">${esc(y)}</small>`); const d = document.createElement('div'); d.className = b.className; d.style.opacity = b.style.opacity; d.append(...b.childNodes); if (k === q.ans || k === o) d.setAttribute('aria-label', k === q.ans ? 'Doğru şık' : 'Senin seçtiğin, yanlış'), d.setAttribute('role', 'group'); b.replaceWith(d); /* a disabled button swallows taps on its words */ });
+    $('#w').querySelectorAll('.opt').forEach(b => { const k = +b.dataset.o; b.classList.remove('on'); if (k === q.ans) b.classList.add('right'); else if (k === o) b.classList.add('wrong'); else b.style.opacity = .75; if (q.trap?.[k] && k !== q.ans && !(k === o && T.askable(q, o))) note(b, q, k); const d = document.createElement('div'); d.className = b.className; d.style.opacity = b.style.opacity; d.append(...b.childNodes); if (k === q.ans || k === o) d.setAttribute('aria-label', k === q.ans ? 'Doğru şık' : 'Senin seçtiğin, yanlış'), d.setAttribute('role', 'group'); b.replaceWith(d); /* a disabled button swallows taps on its words */ });
     const st = $('#stem'), P = q.pass && passages[q.pass];
     if (q.sec === 'bozan') st.innerHTML = lit(q.stem, q.clue).replace(new RegExp(`(\\(${q.opts[q.ans]}\\)[\\s\\S]*?)(?=\\((?:I|II|III|IV|V)\\)|$)`), '<del>$1</del>');
     else if (q.gap) { insert(q, q.ans, P); mark($('#pt'), q.clue); }
