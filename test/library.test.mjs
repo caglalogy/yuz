@@ -88,9 +88,22 @@ test('every lesson is complete, and what the app loads at start agrees with it',
     assert.ok(new Set(t.map).size >= t.st.length - 2, t.id + ': most stations are tested'); for (const s of new Set(english(L))) { assert.ok(!seen.has(s), `${t.id} and ${seen.get(s)}: ${s}`); seen.set(s, t.id); assert.ok(!tests.has(s), t.id + ' gives away a test question: ' + s); }
   }
 });
+const NEW = { fiil: 15, neden: 15, anlam: 35, iliski: 15, isaret: 15, once: 10, ayri: 10, konus: 10 };
+test('the eight newer kinds of cards ask what they promise', () => {
+  const texts = new Set(load('metin').map(m => m.id)); for (const k in NEW) assert.ok(F.filter(c => c.k === k).length >= NEW[k], k);
+  for (const c of F.filter(c => NEW[c.k])) {
+    assert.equal(c.opts?.length ?? 4, { neden: 4, fiil: 2 }[c.k] || 3, c.id); if (c.opts) assert.equal(new Set(c.opts).size, c.opts.length, c.id); assert.ok(!c.m || texts.has(c.m), c.id); assert.ok(!/[—!]/.test(c.why), c.id);
+    if (c.k === 'fiil') assert.ok(c.en.indexOf(c.opts[0]) >= 0 && c.en.lastIndexOf(c.opts[1]) > c.en.indexOf(c.opts[0]), c.id); if (/anlam|isaret|iliski/.test(c.k)) assert.equal(c.en.split('**').length, 3, c.id); if (c.k === 'iliski') assert.ok(c.en.includes('**...**'), c.id);
+    if (c.k === 'konus') assert.equal(c.dia.filter(x => x[1] === '----').length, 1, c.id); if (c.k === 'neden') assert.ok(c.a && c.b && c.a !== c.b && c.ans < 4, c.id);
+  }
+});
+test('cards on a text wait until the text has been opened', async () => {
+  const { deck } = await import('../js/play.js'), C = { feed: F, words: W, W: Object.fromEntries(W.map(w => [w.w, w])), topics: T.list }, run = st => { const next = deck(C, st, 7), l = []; for (let i = 0; i < 160; i++) l.push(next()); return l; }, texts = c => c.k !== 'esle' && c.m;
+  assert.ok(run(S([])).every(c => !texts(c))); const open = run(S([ev('ders', { id: 'm1', k: 'sok', right: 9, n: 11 }, day(0))])), own = open.filter(texts); assert.ok(own.length === F.filter(c => c.m === 'm1').length && own.every(c => c.m === 'm1')); assert.ok(open.findIndex(texts) < 14, 'soon after'); assert.equal(new Set(open.map(c => c.k)).size, 19);
+});
 test('game cards are sound', () => {
-  assert.ok(F.length > 380); assert.equal(new Set(F.map(c => c.id)).size, F.length); const ids = new Set(T.list.map(t => t.id));
-  for (const c of F) { assert.ok(['hata', 'bag', 'kural', 'ikiz', 'ayni', 'ceviri', 'merak'].includes(c.k)); if (c.topic) assert.ok(ids.has(c.topic), c.id); if (c.opts) assert.ok(c.ans < c.opts.length, c.id); if (c.k === 'merak') assert.ok(c.en.includes(c.w) && /^https:/.test(c.src), c.id); assert.ok(c.why, c.id); }
+  assert.ok(F.length > 600); assert.equal(new Set(F.map(c => c.id)).size, F.length); const ids = new Set(T.list.map(t => t.id));
+  for (const c of F) { assert.ok(['hata', 'bag', 'kural', 'ikiz', 'ayni', 'ceviri', 'merak', ...Object.keys(NEW)].includes(c.k)); if (c.topic) assert.ok(ids.has(c.topic), c.id); if (c.opts) assert.ok(c.ans < c.opts.length, c.id); if (c.k === 'merak') assert.ok(c.en.includes(c.w) && /^https:/.test(c.src), c.id); assert.ok(c.why, c.id); }
 });
 test('synonyms and antonyms never contradict each other', () => {
   assert.ok(W.filter(w => w.s).length > 900); assert.ok(W.filter(w => w.ant).length > 350);

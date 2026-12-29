@@ -6,6 +6,7 @@ import { dayPlan, phaseOf, planKey, teachOrder, needQueue, METHOD } from './plan
 import * as topics from './topics.js';
 import * as ders from './ders.js';
 import * as words from './words.js';
+import * as metin from './metin.js';
 import * as play from './play.js';
 import * as gloss from './gloss.js';
 import * as kalip from './kalip.js';
@@ -17,7 +18,7 @@ const BIL = { biliyor: 'Kanıtlandı', muhtemel: 'Muhtemelen biliyorsun', belirs
 
 // ---------- content ----------
 async function loadContent() {
-  const names = ['items', 'passages', 'words', 'vocab', 'skills', 'lessons', 'mocks', 'method', 'topics', 'feed', 'kalip'];
+  const names = ['items', 'passages', 'words', 'vocab', 'skills', 'lessons', 'mocks', 'method', 'topics', 'feed', 'kalip', 'metin'];
   const got = await Promise.all(names.map(n => fetch('data/' + n + '.json').then(r => { if (!r.ok) throw new Error(n); return r.json(); })));
   C = Object.fromEntries(names.map((n, i) => [n, got[i]]));
   C.groups = C.topics.groups; C.tur = C.topics.types || []; C.topics = C.topics.list; C.every = [...C.tur, ...C.topics]; C.byId = Object.fromEntries(C.items.map(i => [i.id, i])); C.deck = C.words; C.base = Object.fromEntries(C.words.map(w => [w.w, w]));
@@ -57,7 +58,7 @@ const nextTopics = () => { const due = E.dueTopics(st, Date.now()).filter(id => 
 // questions about a topic that was never studied wait for its lesson; in the last days they come anyway
 const errorsNow = () => { const ok = daysLeft() <= 4 ? () => true : E.fair(st, C.topics); return E.dueErrors(st, Date.now()).filter(i => C.byId[i] && ok(C.byId[i])); };
 // parts of a lesson close their own line in today's plan; without a redraw, because the learner may still be reading the page
-const settle = id => { const l = dayPlan(ctxAll()).blocks.filter(b => b.topic === id && b.done && !st.days[today()]?.[b.id]?.done); for (const b of l) rec('block', { day: today(), id: b.id, done: true, min: b.min }); return l.length; };
+const settle = id => { const l = dayPlan(ctxAll()).blocks.filter(b => (b.topic === id || b.metin === id) && b.done && !st.days[today()]?.[b.id]?.done); for (const b of l) rec('block', { day: today(), id: b.id, done: true, min: b.min }); return l.length; };
 const blockDone = id => (min) => rec('block', { day: today(), id, done: true, min }).then(render);
 export const actions = {
   diag(n) { const all = C.diag[n - 1], left = all.filter(i => !st.items[i.id]); startItems(left, { ctx: 'diag', feedback: false, total: all.length, offset: all.length - left.length }); },
@@ -93,6 +94,9 @@ export const actions = {
   tick(b) { blockDone(b.id)(b.min); },
   go(b) { location.hash = b.hash; },
   topic(b) { const t = C.every.find(t => t.id === b.topic), k = ders.upcoming(st, t); settle(t.id); location.hash = st.ders[t.id] && k && k !== 'test' ? `#ders-${t.id}-${k}` : '#konu-' + t.id; },
+  metin(b) { location.hash = '#metin-' + b.metin; },
+  // the questions of a text: the first four share one clock, because the reading itself takes most of it
+  solveText(m, k) { const all = m[k].map(id => C.byId[id]), left = all.filter(q => !st.items[q.id]); startItems(left, { ctx: 'cold', timed: k === 'coz' ? 'all' : true, report: k === 'coz' ? m.title : 'Başka cümlede tanı', total: all.length, offset: all.length - left.length, after: () => { if (settle(m.id)) toast('Bugünkü planında bu bölüm tamam.'); render(); scrollTo(0, 0); } }); },
   testTopics(ids, b, quick) { const l = ids.map(i => C.every.find(t => t.id === i)).filter(Boolean); if (!l.length) { toast('Şu an tekrar edilecek konu yok.'); if (b?.id) blockDone(b.id)(0); return; } const t = Date.now(); topics.test({ topics: l, st, quick, record: d => rec('topic', d), done: (end, ok) => { if (!end) return; if (quick && !ok) { store.prefs.set('yuz.bil.' + ids[0], 1); render(); scrollTo(0, 0); return; } const min = Math.max(1, Math.round((Date.now() - t) / 6e4)), open = ids.map(settle).some(Boolean); if (b?.id) blockDone(b.id)(min); else if (open) toast('Bugünkü planında bu ders tamam.'); render(); scrollTo(0, 0); } }); },
   topicReview(b) { actions.testTopics(E.dueTopics(st, Date.now()).slice(0, 3), b); },
   feed() { play.feed({ C, st, rec: (k, d) => { rec(k, d).catch(() => { }); }, topic: id => { location.hash = '#konu-' + id; }, plan: () => dayPlan(ctxAll()).blocks.find(b => !b.done && b.min), done: render }); },
@@ -135,7 +139,7 @@ const screens = {
   calis() {
     const pr = Object.fromEntries(E.priorities(st, Date.now()).map(x => [x.id, x])), c = ctxAll(), L = C.lessons, wc = words.counts(C, st, Date.now()), kq = kalip.queue(C, st, Date.now()), only = E.fair(st, C.topics), fair = C.bank.filter(i => i.sec === 'gramer' && !st.items[i.id] && only(i)).length >= 5; // enough new questions from lessons already taken
     view.innerHTML = `<h1>Çalış</h1><p class="soft">Plan dışında çalışmak istediğinde.</p>
-    <section><h2>Ders çalış</h2><div class="list grid"><a class="row" href="#konular"><span class="o">${C.topics.length}</span><span class="t">Konular</span><span class="n">${c.topicsDue ? c.topicsDue + ' tekrar' : ''}</span><span class="s">Her konu baştan sona bir ders: metin, etkinlik, sınav sorusu ve test. ${C.topics.filter(t => topics.stateOf(st, t.id) === 'oturdu').length} konu oturdu.</span></a><a class="row" href="#kelimeler"><span class="o">A</span><span class="t">Kelimelerin</span><span class="n">${wc.tekrar ? wc.tekrar + ' tekrar' : ''}</span><span class="s">${wc.ogrendin} öğrendin, ${wc.ogreniyor} öğreniyorsun, ${wc.yeni} yeni. Hepsini gör, ara, çalış.</span></a><a class="row" href="#kaliplar"><span class="o">+</span><span class="t">Öbek fiiller ve kelime eşleri</span><span class="n">${kq.due.length ? kq.due.length + ' tekrar' : ''}</span><span class="s"><span lang="en">rule out, pose a threat</span>: ${kq.all.length} kalıp, gruplar halinde. ${kq.all.length - kq.fresh.length} tanesine başladın.</span></a></div></section>
+    <section><h2>Ders çalış</h2><div class="list grid"><a class="row" href="#konular"><span class="o">${C.topics.length}</span><span class="t">Konular</span><span class="n">${c.topicsDue ? c.topicsDue + ' tekrar' : ''}</span><span class="s">Her konu baştan sona bir ders: metin, etkinlik, sınav sorusu ve test. ${C.topics.filter(t => topics.stateOf(st, t.id) === 'oturdu').length} konu oturdu.</span></a><a class="row" href="#metinler"><span class="o">${C.metin.length}</span><span class="t">Günün metni</span><span class="n"></span><span class="s">Önce süreyle çöz, sonra cümle cümle aç. ${metin.doneTexts(st, C)} metin bitti.</span></a><a class="row" href="#kelimeler"><span class="o">A</span><span class="t">Kelimelerin</span><span class="n">${wc.tekrar ? wc.tekrar + ' tekrar' : ''}</span><span class="s">${wc.ogrendin} öğrendin, ${wc.ogreniyor} öğreniyorsun, ${wc.yeni} yeni. Hepsini gör, ara, çalış.</span></a><a class="row" href="#kaliplar"><span class="o">+</span><span class="t">Öbek fiiller ve kelime eşleri</span><span class="n">${kq.due.length ? kq.due.length + ' tekrar' : ''}</span><span class="s"><span lang="en">rule out, pose a threat</span>: ${kq.all.length} kalıp, gruplar halinde. ${kq.all.length - kq.fresh.length} tanesine başladın.</span></a></div></section>
     <section><h2>Her gün</h2><div class="list grid"><button class="row" data-a="cards"><span class="o">K</span><span class="t">Kelime kartları</span><span class="n">${c.due || ''}</span><span class="s">${c.due ? c.due + ' kart tekrar bekliyor' : 'Yeni kelime öğren'}. ${Object.keys(st.cards).length} / ${C.words.length} kelimeye başladın.</span></button><button class="row" data-a="errors"><span class="o">Y</span><span class="t">Yanlışlarım</span><span class="n">${c.errors || ''}</span><span class="s">Yanlışlar ve emin olmadan yaptığın doğrular burada döner.</span></button></div></section>
     <section><h2>Soru tipleri</h2><div class="list grid">${E.SECTIONS.map(s => { const n = C.bank.filter(i => i.sec === s.id), seen = n.filter(i => st.items[i.id]).length, l = L.find(x => x.sec === s.id && x.kind === 'tip'), t = C.tur.find(x => x.sec === s.id); return `<div class="row" style="cursor:default"><span class="o">${s.n}</span><span class="t">${esc(s.name)}</span><span class="n">${seen}/${n.length}</span><span class="s">Sınavda ${s.n} soru${pr[s.id].n >= 3 ? ` · şu an yaklaşık ${Math.round(pr[s.id].t * s.n)} doğru` : ''}${s.id === 'gramer' && fair ? ' · sorular çalıştığın konulardan' : ''}<br>${t ? `<a class="text" href="#konu-${t.id}">Derse git</a> ` : ''}${l ? `<button class="text" data-l="${l.id}">${st.lessons[l.id] ? 'Taktiği tekrar izle' : 'Taktiği izle'}</button> ` : ''}<button class="text" data-d="${s.id}">Soru çöz</button></span></div>`; }).join('')}</div></section>
     <section><h2>Sesli dersler</h2><div class="list grid">${[...L.filter(l => l.kind === 'tip' && !l.sec), ...L.filter(l => l.kind !== 'tip')].map(l => `<button class="row ${st.lessons[l.id] ? 'done' : ''}" data-l="${l.id}"><span class="o">${st.lessons[l.id] ? '✓' : '▸'}</span><span class="t">${esc(l.title)}</span><span class="n">${l.min} dk</span><span class="s">${esc(l.sub || '')}</span></button>`).join('')}</div></section>
@@ -147,6 +151,8 @@ const screens = {
   konular() { topics.library(view, { C, st, now: Date.now(), suggest: nextTopics() }); },
   konu(id) { ders.home(view, id, { C, st, start: ids => actions.testTopics(ids), quick: id => actions.testTopics([id], null, true), lesson: les => actions.lesson({ les }), drill: b => actions.drill(b) }); },
   ders(a) { ders.open(view, a, { C, st, rec, tap, start: ids => actions.testTopics(ids), finished: t => { if (E.learned(st, t) && !st.lessons['d:' + t.id]) rec('lesson', { id: 'd:' + t.id }); if (settle(t.id)) toast('Bugünkü planında bu bölüm tamam.'); } }); },
+  metinler() { metin.list(view, { C, st }); },
+  metin(a) { const [id, k] = a.split('-'); k ? metin.work(view, id, { C, st, rec, tap, finished: id => { if (settle(id)) toast('Bugünkü planında bu bölüm tamam.'); } }) : metin.home(view, id, { C, st, solve: actions.solveText, review: ids => run.questions({ items: ids.map(i => C.byId[i]), passages: C.passages, seed: 11, tap, review: Object.fromEntries(ids.map(i => [i, st.items[i].choice])), done: () => render() }) }); },
   kaliplar() { kalip.screen(view, { C, st, now: Date.now(), round: () => actions.patterns(), study: studyWords }); },
   kelimeler() { words.screen(view, { C, st, now: Date.now(), study: studyWords }); },
   oyna() {
@@ -229,7 +235,7 @@ const HOW = {
 };
 const first = () => installed || !(isPhone || isMac) ? '' : `<p class="note" style="margin-top:1.4rem;max-width:34rem"><strong>Önce kur, sonra başla.</strong> ${HOW[/Android/.test(UA) ? 'android' : isPhone ? 'phone' : 'mac']} ${store.cloud ? 'Simgeden girip hesabını orada aç; tarayıcıdaki girişin kurulu uygulamaya geçmez.' : 'Uygulamayı oradaki simgeden açıp başla; tarayıcıda yaptıkların kurulu uygulamada görünmez.'}</p>`;
 const typing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || [...view.querySelectorAll('input:not([type=checkbox]):not([type=date]), textarea')].some(i => i.value !== i.defaultValue);
-const reading = () => /^#(konu-|ders-|kelimeler|kaliplar)/.test(location.hash); // keep the place and the answers on a page being studied
+const reading = () => /^#(konu-|ders-|metin-|kelimeler|kaliplar)/.test(location.hash); // keep the place and the answers on a page being studied
 // two ways to begin: measure first, or learn everything in order without a test
 const ways = (now = 'test') => `<fieldset><legend>Nasıl ilerlemek istersin?</legend>${[['test', 'Önce seviyemi ölç', 'Yaklaşık 4 saatlik test, iki güne yayabilirsin. Sonra yalnız eksiklerini çalışırsın. İngilizcen iyiyse bunu seç.'], ['sifir', 'Sıfırdan başla', 'Test yok. Konuları, kelimeleri ve soru tiplerini baştan, sırayla öğrenirsin. Bildiğin konuyu kısa bir testle geçersin.']].map(([v, t, s]) => `<label class="tick"><input type="radio" name="yol" value="${v}" ${v === (now || 'test') ? 'checked' : ''}><span><b>${t}</b><br><span class="soft">${s}</span></span></label>`).join('')}</fieldset>`;
 const way = f => new FormData(f).get('yol') || 'test';
@@ -245,7 +251,7 @@ function welcome() {
 // ---------- router ----------
 function render() {
   if (!$('#run').hidden) return; const [r, ...a] = (location.hash.slice(1) || 'bugun').split('-'); if (!st.profile.examDate) return welcome();
-  $('#tabs').hidden = false; $('#tabs').querySelectorAll('a').forEach(x => x.hash === '#' + ({ deneme: 'calis', konular: 'calis', konu: 'calis', ders: 'calis', kelimeler: 'calis', kaliplar: 'calis', yontem: 'hesap' }[r] || r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
+  $('#tabs').hidden = false; $('#tabs').querySelectorAll('a').forEach(x => x.hash === '#' + ({ deneme: 'calis', konular: 'calis', konu: 'calis', ders: 'calis', kelimeler: 'calis', kaliplar: 'calis', metin: 'calis', metinler: 'calis', yontem: 'hesap' }[r] || r) ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
   (screens[r] || screens.bugun)(a.join('-'));
 }
 let lastHash = location.hash; addEventListener('hashchange', () => { if (location.hash !== lastHash) { lastHash = location.hash; quiet(); render(); scrollTo(0, 0); } });

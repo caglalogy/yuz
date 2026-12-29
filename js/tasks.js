@@ -12,13 +12,14 @@ const plain = s => same(s).replace(/[.,;:!?"“”()]/g, '').replace(/\s+/g, ' '
 const verdict = (ok, q, html = '') => `<p><strong>${ok ? 'Doğru.' : 'Yanlış.'}</strong> ${html}${md(q.why || '')}</p>`;
 export const KIND = { mc: 'Dene', write: 'Yaz', err: 'Hatayı bul', sort: 'Ayır', match: 'Eşleştir', order: 'Cümleyi kur', find: 'Bul', kur: 'Kendin yaz', walk: 'Adım adım' };
 
+const both = q => q.pair ? `<div class="both"><p class="soft small">${q.cut ? 'Metinden, kısaltılmış' : 'Metin'}</p><p lang="en">${rich(q.pair[0])}</p><p class="soft small">Yeni hâli</p><p lang="en"><strong>${rich(q.pair[1])}</strong></p></div>` : ''; // a sentence of a text and its changed version
 const buttons = (opts, order) => `<div class="opts" role="group" aria-label="Şıklar">${order.map((o, k) => `<button class="opt" data-o="${o}"><i>${L[k]}</i><span lang="${tongue(opts[o])}">${stem(opts[o])}</span></button>`).join('')}</div>`;
 const mark = (B, right, chosen) => B.forEach(x => { x.disabled = true; if (+x.dataset.o === right) x.classList.add('right'); else if (x === chosen) x.classList.add('wrong'); });
 
 const KINDS = {
   mc(el, q, { seed, end }) {
-    const own = q.opts.map((_, i) => i), order = PLACED.test(q.why) || q.opts.every(o => /^[IV]+$/.test(o)) ? own : E.shuffle(own, E.hash(q.q) + seed);
-    el.innerHTML = `<p class="stem" lang="${tongue(q.q)}">${gapify(stem(q.q))}</p>${buttons(q.opts, order)}<div class="fb" aria-live="polite"></div>`;
+    const own = q.opts.map((_, i) => i), order = q.keep || PLACED.test(q.why) || q.opts.every(o => /^[IV]+$/.test(o)) ? own : E.shuffle(own, E.hash(q.q) + seed);
+    el.innerHTML = `${both(q)}<p class="stem" lang="${tongue(q.q)}">${gapify(stem(q.q))}</p>${buttons(q.opts, order)}<div class="fb" aria-live="polite"></div>`;
     const B = [...el.querySelectorAll('.opt')]; B.forEach(b => b.onclick = () => { const o = +b.dataset.o; mark(B, q.ans, b); if (/-{4}/.test(q.q)) $('.stem', el).innerHTML = fill(q.q, q.opts[q.ans], 0, stem(q.q)); end(o === q.ans); });
   },
   write(el, q, { focus, end }) {
@@ -99,6 +100,6 @@ export const solved = q => {
   if (q.t === 'sort') return `<ul>${q.items.map(([x, k]) => `<li>${stem(x).replace(/_{2,}/g, '----')} <ins>${md(q.bins[k])}</ins></li>`).join('')}</ul>`;
   if (q.t === 'match') return `<ul>${q.pairs.map(([a, b]) => `<li>${stem(a)} <ins>${stem(b)}</ins></li>`).join('')}</ul>`;
   if (q.t === 'order' || q.t === 'kur') return `<ins>${esc(q.ans[0])}</ins>`; if (q.t === 'walk') return `<ins>${esc(q.end)}</ins>`;
-  const a = q.t === 'mc' ? q.opts[q.ans] : q.ans[0]; return /-{4}/.test(q.q) ? fill(q.q, a, 0, stem(q.q)) : `${stem(q.q)} <ins>${stem(a)}</ins>`;
+  const a = q.t === 'mc' ? q.opts[q.ans] : q.ans[0]; return /-{4}/.test(q.q) ? fill(q.q, a, 0, stem(q.q)) : `${both(q)}${stem(q.q)} <ins>${stem(a)}</ins>`;
 };
 export const press = (el, key) => { const k = L.indexOf(key.toUpperCase()), n = k >= 0 ? k : '12345'.indexOf(key); if (n >= 0) el.querySelectorAll('.opt:not(:disabled), .pc:not(:disabled)')[n]?.click(); };

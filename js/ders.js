@@ -42,7 +42,7 @@ export function home(view, id, { C, st, start, quick, lesson, drill }) {
 const say = t => canSpeak ? `<button class="say" data-say="${esc(t.replace(/\[\[|\]\]/g, ''))}" aria-label="Dinle">${ICON.say}</button>` : '';
 const line = b => `<figure class="tl"><div class="ax">${b.marks.map(m => { const p = m.at !== undefined, c = p ? m.at : (m.from + m.to) / 2, a = c < 28 ? `left:${p ? m.at : m.from}%` : c > 72 ? `right:${100 - (p ? m.at : m.to)}%` : `left:${c}%;transform:translateX(-50%)`; return `<div><span lang="${tongue(m.label)}" style="${a}">${esc(m.label)}</span><i class="${p ? 'pt' : ''}" style="left:${p ? m.at : m.from}%;${p ? '' : `width:${m.to - m.from}%`}"></i></div>`; }).join('')}${b.now === undefined ? '' : `<em style="left:${b.now}%"><b>şimdi</b></em>`}</div><figcaption>${md(b.x)}</figcaption></figure>`;
 const tree = b => `<div class="tr"><p><strong>${md(b.q)}</strong></p>${[['yes', 'Evet'], ['no', 'Hayır']].map(([k, l]) => `<div><span class="chip">${l}</span>${typeof b[k] === 'string' ? `<p>${md(b[k])}</p>` : tree(b[k])}</div>`).join('')}</div>`;
-const BLOCK = {
+export const BLOCK = {
   p: b => `<p>${md(b.x)}</p>`,
   idea: b => `<p class="idea">${md(b.x)}</p>`,
   talk: b => `<div class="tk"><p>${md(b.q)}</p><p>${md(b.a)}</p></div>`,
@@ -60,7 +60,7 @@ const BLOCK = {
   more: b => `<details class="more"><summary>${md(b.h)}</summary>${b.flow.map(x => BLOCK[x.t](x)).join('')}</details>`,
 };
 const faq = L => `<section><h2>Aklına takılabilir</h2>${L.faq.map(([q, a]) => `<details class="more"><summary>${md(q)}</summary><p>${md(a)}</p></details>`).join('')}</section>`;
-const text = x => `<div class="txt"><div class="pass"><div id="pt" lang="en">${esc(x.text).split(/\n+/).map(p => `<p>${p}</p>`).join('')}</div></div>${canSpeak ? `<p><button class="text" id="rd">${ICON.say} Metni dinle</button></p>` : ''}<div id="gl" aria-live="polite"><p class="ask">Bilmediğin kelimeye dokun, Türkçesini gör.</p></div></div>`;
+export const text = x => `<div class="txt"><div class="pass"><div id="pt" lang="en">${esc(x.text).split(/\n+/).map(p => `<p>${p}</p>`).join('')}</div></div>${canSpeak ? `<p><button class="text" id="rd">${ICON.say} Metni dinle</button></p>` : ''}<div id="gl" aria-live="polite"><p class="ask">Bilmediğin kelimeye dokun, Türkçesini gör.</p></div></div>`;
 
 // ---------- one stage on its own page ----------
 export function open(view, arg, X) {

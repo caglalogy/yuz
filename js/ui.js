@@ -19,8 +19,8 @@ export function fill(text, opt, gap, h = rich(text)) {
   return h.replace(/-{3,}/g, () => `<ins>${rich(n > 1 && p.length === n ? p[k++] : opt)}</ins>`);
 }
 export const sentences = t => t.split(/(?<=[.!?]["”’)]?)\s+(?=[A-Z“"(\[])/);
-// an example sentence around the tested form, never inside a longer word (do, not doses)
-export const around = w => { const i = w.ex.search(new RegExp('(?<![\\p{L}-])' + w.form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}-])', 'u')), k = i < 0 ? w.ex.indexOf(w.form) : i; return [w.ex.slice(0, k), w.form, w.ex.slice(k + w.form.length)].map(esc); };
+// an example sentence around the tested form, never inside a longer word (do, not doses); other: the second sentence, kept back until the word is nearly learned
+export const around = (w, other) => { const s = other && w.ex2 || w.ex, i = s.search(new RegExp('(?<![\\p{L}-])' + w.form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}-])', 'u')), k = i < 0 ? s.indexOf(w.form) : i; return [s.slice(0, k), w.form, s.slice(k + w.form.length)].map(esc); };
 export const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 export const fmt = n => String(n).replace('.', ',');
 export const hush = () => $('#toast').classList.remove('on');

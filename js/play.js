@@ -48,16 +48,20 @@ export function match({ C, st, mode, rounds = 6, size = 5, done }) {
 }
 
 // ---------- the feed ----------
-const NAME = { soz: 'Kelime', due: 'Tekrar zamanı', ters: 'Eş mi, zıt mı?', hata: 'Hatalı parçaya dokun', bag: 'Hangi bağlaç?', kural: 'Hangisi doğru?', ikiz: 'Karışan ikili', ayni: 'Aynı şeyi mi söylüyor?', ceviri: 'Doğru çeviri hangisi?', merak: 'Bunu biliyor muydun?', esle: 'Eşleştir', kes: 'Hangisi birlikte gider?' };
-const TURN = ['due', 'kural', 'ters', 'soz', 'merak', 'due', 'hata', 'kes', 'bag', 'soz', 'ayni', 'due', 'ikiz', 'esle', 'soz', 'kes', 'ceviri', 'due', 'bag', 'ters', 'kural', 'merak'], FIELD = ['f1', 'f2', 'f3', 'f0'];
+const NAME = { soz: 'Kelime', due: 'Tekrar zamanı', ters: 'Eş mi, zıt mı?', hata: 'Hatalı parçaya dokun', bag: 'Hangi bağlaç?', kural: 'Hangisi doğru?', ikiz: 'Karışan ikili', ayni: 'Aynı şeyi mi söylüyor?', ceviri: 'Doğru çeviri hangisi?', merak: 'Bunu biliyor muydun?', esle: 'Eşleştir', kes: 'Hangisi birlikte gider?',
+  fiil: 'Cümlenin ana fiili hangisi?', neden: 'Bu şık neden yanlış?', anlam: 'Burada ne demek?', iliski: 'İki cümle arasındaki ilişki ne?', isaret: 'Vurgulu kelime neyin yerine geçiyor?', once: 'Bu cümleden hemen önce ne vardı?', ayri: 'Hangi cümle buraya ait değil?', konus: 'Eksik cevabı sonraki sözden bul' };
+const CHECKS = ['Nerede yazıyor?', 'Aynı kişi, aynı şey mi?', 'Aynı bağ mı?', 'Aynı güç, aynı yön mü?']; // the four questions of the lesson on wrong options
+const mark = t => esc(t).replace(/\*\*\.\.\.\*\*/, '<b class="gp">____</b>').replace(/\*\*(.+?)\*\*/g, '<b class="hw">$1</b>');
+const TURN = ['due', 'kural', 'anlam', 'soz', 'merak', 'due', 'neden', 'kes', 'bag', 'soz', 'iliski', 'due', 'fiil', 'esle', 'soz', 'ters', 'ceviri', 'due', 'isaret', 'hata', 'once', 'merak', 'konus', 'due', 'ayni', 'ayri', 'soz', 'anlam', 'ikiz', 'due', 'bag', 'esle'], FIELD = ['f1', 'f2', 'f3', 'f0'];
 export function deck(C, st, seed) { // endless, never runs dry: unseen cards first, then the ones seen longest ago; wrong ones sooner
-  const by = {}; for (const c of C.feed) (by[c.k] ||= []).push(c); const F = st.feed.seen, out = new Set(); let n = 0, w = 0;
-  const pick = l => { const s = c => { const f = F[c.id]; return (out.has(c.id) ? 1e6 : 0) + (f ? f.ok ? 200 + f.last / 1e12 : 60 : 0) + E.rnd(E.hash(c.id) + seed) * 50; }; const c = l.reduce((a, b) => s(b) < s(a) ? b : a); out.add(c.id); return c; };
+  const by = {}; for (const c of C.feed) if (!c.m || st.ders[c.m]?.sok) (by[c.k] ||= []).push(c); // cards on a text of the day wait until the text has been opened, then they come first
+  const F = st.feed.seen, out = new Set(); let n = 0, w = 0;
+  const pick = l => { const s = c => { const f = F[c.id]; return (out.has(c.id) ? 1e6 : 0) + (f ? f.ok ? 200 + f.last / 1e12 : 60 : c.m ? -60 : 0) + E.rnd(E.hash(c.id) + seed) * 50; }; const c = l.reduce((a, b) => s(b) < s(a) ? b : a); out.add(c.id); return c; };
   const others = (x, k) => { const ok = C.words.filter(y => y.w !== x.w && !clash(x, y)), same = ok.filter(y => y.pos === x.pos); return E.shuffle(same.length > 8 ? same : ok, seed + n).slice(0, k); };
   const due = E.dueCards(st, Date.now()).filter(x => C.W[x]), known = C.words.filter(x => st.cards[x.w]), fresh = [...C.words.filter(x => !st.cards[x.w] && st.feed.words[x.w]), ...C.words.filter(x => !st.cards[x.w] && !st.feed.words[x.w])];
   const word = () => { const x = fresh[w++ % Math.max(1, fresh.length)] || C.words[w % C.words.length], o = E.shuffle([x, others(x, 1)[0]], seed + n); return { k: 'soz', w: x, opts: o.map(y => y.tr), ans: o.indexOf(x), id: 'w:' + x.w }; };
   const make = {
-    due() { const x = C.W[due.shift()]; if (!x) return word(); const gap = x.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(x.pos) || st.cards[x.w].box >= 2), o = E.shuffle(gap ? [x.form, ...x.d.slice(0, 3)] : [x.tr, ...others(x, 3).map(y => y.tr)], seed + n); return { k: 'due', w: x, gap, opts: o, ans: o.indexOf(gap ? x.form : x.tr), real: 1 }; },
+    due() { const x = C.W[due.shift()]; if (!x) return word(); const gap = x.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(x.pos) || st.cards[x.w].box >= 2), o = E.shuffle(gap ? [x.form, ...x.d.slice(0, 3)] : [x.tr, ...others(x, 3).map(y => y.tr)], seed + n); return { k: 'due', w: x, gap, other: st.cards[x.w].box >= 2, opts: o, ans: o.indexOf(gap ? x.form : x.tr), real: 1 }; },
     soz: word,
     ters() { const l = known.filter(x => x.ant?.length && x.s), x = pick((l.length > 25 ? l : C.words.filter(y => y.ant?.length && y.s)).map(x => ({ id: 't:' + x.w, x }))).x, z = E.rnd(seed + n * 31) < .5; return { k: 'ters', w: x, b: z ? x.ant[0] : x.s, opts: ['Eş anlamlı', 'Zıt anlamlı'], ans: z ? 1 : 0, id: 't:' + x.w }; },
     kes() { const l = C.words.filter(x => x.pos === 'kelime eşi'); if (!l.length) return word(); const x = pick(l.map(x => ({ id: 'k:' + x.w, x }))).x, o = E.shuffle([x.form, ...x.d.slice(0, 2)], seed + n); return { k: 'kes', w: x, gap: 1, opts: o, ans: o.indexOf(x.form), id: 'k:' + x.w }; },
@@ -70,21 +74,26 @@ export function feed({ C, st, rec, topic, plan, done }) {
   run.open({ cls: 'feed', onClose: () => (leave || done)() }); $('#foot').remove(); const body = $('#body'); body.innerHTML = ''; body.setAttribute('aria-label', 'Kartlar'); body.setAttribute('role', 'region');
   $('#run header .p').outerHTML = '<div class="strip" id="sp" aria-hidden="true"></div>'; const strip = () => { const row = log.slice(Math.floor((log.length - (log.length % 10 ? 0 : log.length ? 1 : 0)) / 10) * 10); $('#sp').innerHTML = Array.from({ length: 10 }, (_, i) => `<i class="${row[i] === undefined ? '' : row[i].ok ? 'y' : 'n'}"></i>`).join(''); $('#clock').textContent = streak > 1 ? 'Seri ' + streak : ''; };
   const text = c => {
-    if (c.gap) { const [a, , z] = around(c.w); return `<p class="se" lang="en">${a}<b class="gp">____</b>${z}</p>`; }
+    if (c.gap) { const [a, , z] = around(c.w, c.other); return `<p class="se" lang="en">${a}<b class="gp">____</b>${z}</p>`; }
     if (c.k === 'due' || c.k === 'soz') return `<p class="bw" lang="en">${esc(c.w.w)}</p>`;
     if (c.k === 'ters') return `<p class="bw" lang="en">${esc(c.w.w)}</p><p class="bw b2" lang="en">${esc(c.b)}</p>`;
     if (c.k === 'hata') { let k = -1; return `<p class="se" lang="en">${esc(c.q).replace(/\[\[(.+?)\]\]/g, (_, x) => `<button class="pc" data-k="${++k}">${x}</button>`)}</p>`; }
     if (c.k === 'ayni') return `<p class="se" lang="en">${esc(c.a)}</p><p class="se b2" lang="en">${esc(c.b)}</p>`;
+    if (c.k === 'neden') return `<div><p class="soft2">Metin</p><p class="se" lang="en">${esc(c.a)}</p></div><div class="b2"><p class="soft2">Şık</p><p class="se" lang="en">${esc(c.b)}</p></div>`;
+    if (c.k === 'once') return `<p class="se" lang="en"><b class="gp">____</b></p><p class="se b2" lang="en">${esc(c.en)}</p>`;
+    if (c.k === 'konus') return c.dia.map(([w, t]) => `<p class="se" lang="en"><b class="who">${w}</b> ${t === '----' ? '<b class="gp">____</b>' : esc(t)}</p>`).join('');
+    if (c.k === 'ayri') return '';
+    if (c.k === 'fiil' || c.k === 'anlam' || c.k === 'iliski' || c.k === 'isaret') return `<p class="se" lang="en">${mark(c.en)}</p>`;
     if (c.k === 'ceviri') return `<p class="se" lang="en">${esc(c.en)}</p>`;
     if (c.k === 'merak') return `<p class="se" lang="en">${esc(c.en).replace(esc(c.w), `<b class="hw">${esc(c.w)}</b>`)}</p><p class="cl" lang="en">${esc(c.q)}</p>`;
     return `<p class="se" lang="en">${esc(c.q).replace(/-{4}/, '<b class="gp">____</b>')}</p>`;
   };
-  const opts = c => c.k === 'ayni' ? ['Farklı', 'Aynı'] : c.k === 'merak' ? ['Yanlış', 'Doğru'] : c.opts;
+  const opts = c => c.k === 'ayni' ? ['Farklı', 'Aynı'] : c.k === 'merak' ? ['Yanlış', 'Doğru'] : c.k === 'neden' ? CHECKS : c.opts;
   const back = c => c.w?.w ? `<p><b lang="en">${esc(c.w.w)}</b> ${esc(c.w.tr)}</p>${c.k === 'ters' ? `<p lang="en">${esc([c.w.s, ...c.w.syn.filter(x => x !== c.w.s)].slice(0, 3).join(', '))} <span lang="tr">↔</span> ${esc(c.w.ant.join(', '))}</p>` : c.gap || !c.w.ex ? '' : `<p lang="en">${esc(c.w.ex)}</p>`}` : `<p>${c.k === 'merak' ? `<b lang="en">${esc(c.w)}</b> ${esc(c.tr)}. ` : ''}${md(c.why)}</p>`;
   const add = c => {
     const s = document.createElement('section'), i = made++; s.className = 'cd ' + FIELD[i % 4] + ' k-' + c.k; s.tabIndex = -1; body.append(s);
     if (c.k === 'son') return recap(s);
-    s.innerHTML = `<div class="disc" aria-hidden="true"></div><p class="kd">${NAME[c.k]}${c.k === 'esle' ? ': ' + MODES[c.m][0].toLocaleLowerCase('tr') : ''}</p><div class="tx">${c.k === 'esle' ? '' : text(c)}</div><div class="bk" aria-live="polite"></div><div class="an">${c.k === 'hata' || c.k === 'esle' ? '' : opts(c).map((o, k) => `<button data-k="${k}" lang="${/^(bag|kural|ikiz)$/.test(c.k) || c.gap ? 'en' : 'tr'}">${esc(o)}</button>`).join('')}</div><p class="up" aria-hidden="true">Kaydır</p>`;
+    s.innerHTML = `<div class="disc" aria-hidden="true"></div><p class="kd">${NAME[c.k]}${c.k === 'esle' ? ': ' + MODES[c.m][0].toLocaleLowerCase('tr') : ''}</p><div class="tx">${c.k === 'esle' ? '' : text(c)}</div><div class="bk" aria-live="polite"></div><div class="an">${c.k === 'hata' || c.k === 'esle' ? '' : opts(c).map((o, k) => `<button data-k="${k}" lang="${/^(bag|kural|ikiz|fiil|once|ayri|konus)$/.test(c.k) || c.gap ? 'en' : 'tr'}">${esc(o)}</button>`).join('')}</div><p class="up" aria-hidden="true">Kaydır</p>`;
     if (c.k === 'esle') { let bad = 0; board($('.tx', s), c.P, seed + i, { onWrong: p => { bad++; rec('feed', { k: 'esle', w: p.w.w, ok: false }); }, onDone: () => close(s, c, !bad, bad ? `<p>${bad} yanlış denemeyle bitti.</p>` : '<p>Hatasız eşledin.</p>', !!bad) }); return; }
     s.querySelectorAll('.an button, .pc').forEach(b => b.onclick = () => answer(s, c, b));
   };
@@ -92,9 +101,10 @@ export function feed({ C, st, rec, topic, plan, done }) {
     if (s.dataset.done) return; const k = +b.dataset.k, ok = k === c.ans;
     s.querySelectorAll('.an button').forEach(x => { x.disabled = true; if (+x.dataset.k === c.ans) x.classList.add('y'); else if (x === b) x.classList.add('n'); });
     if (c.k === 'hata') { const P = [...s.querySelectorAll('.pc')]; P.forEach(x => x.disabled = true); P[c.ans].classList.add('was'); P[c.ans].insertAdjacentHTML('afterend', ` <ins>${esc(c.fix)}</ins>`); if (!ok) b.classList.add('n'); }
-    else if ($('.gp', s)) $('.gp', s).textContent = c.gap ? c.w.form : c.opts[c.ans];
+    else if ($('.gp', s) && c.k !== 'iliski') $('.gp', s).textContent = c.gap ? c.w.form : c.opts[c.ans];
+    const got = c.real && ok && c.other && c.w.ex2 && st.cards[c.w.w].box === 2 && !st.cards[c.w.w].known;
     if (c.real) rec('card', { w: c.w.w, g: ok ? 2 : 0 }); // four options, a due word: the same test as in the cards, so it counts
-    close(s, c, ok, back(c) + (!ok && C.topics.some(t => t.id === c.topic) ? `<button class="text" data-c="${c.topic}">Konuyu aç: ${esc(C.topics.find(t => t.id === c.topic).title)}</button>` : '') + (canSpeak && c.w?.w ? `<button class="say" aria-label="Dinle">${ICON.say}</button>` : ''));
+    close(s, c, ok, back(c) + (got ? '<p>Örneğinden başka bir cümlede tanıdın. Bu kelimeyi öğrendin.</p>' : '') + (!ok && C.topics.some(t => t.id === c.topic) ? `<button class="text" data-c="${c.topic}">Konuyu aç: ${esc(C.topics.find(t => t.id === c.topic).title)}</button>` : '') + (canSpeak && c.w?.w ? `<button class="say" aria-label="Dinle">${ICON.say}</button>` : ''));
     if ($('[data-c]', s)) $('[data-c]', s).onclick = () => { leave = () => topic(c.topic); run.close(); }; if ($('.say', s)) $('.say', s).onclick = () => speak('«' + c.w.w + '»');
     if (!ok) again.push({ at: made + 5, c: { ...c, real: 0 } });
   };

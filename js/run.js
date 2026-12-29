@@ -34,11 +34,11 @@ function insert(q, o, P) { // show the chosen option inside the gap
 const WHY = [['kelime', 'Kelimeyi bilmiyordum'], ['kural', 'Kuralı bilmiyordum'], ['mantik', 'Bağlantıyı kaçırdım'], ['iki', 'İki şıkta kaldım'], ['dikkat', 'Dikkatsizlik']];
 export const WHYS = Object.fromEntries(WHY);
 // items: question objects; feedback: show the explanation after each; record(answer) stores the event
-// timed: a countdown from the exam pace of each type; twin: which earlier mistake a question answers for; report: a page with results at the end
+// timed: a countdown from the exam pace of each type, or 'all' for one clock over the whole set; twin: which earlier mistake a question answers for; report: a page with results at the end
 export function questions({ items, passages, feedback, ctx, seed, record, why, hint, often, tap, done, review, timed, twin = {}, report, total = items.length, offset = 0 }) {
-  let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [];
+  let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [], purse = timed === 'all' && items.reduce((a, q) => a + E.SEC[q.sec].sec, 0);
   open({ onClose: () => done(res, false) }); cleanup = () => clearInterval(iv);
-  const clock = () => { if (shown || !t0) return; const s = (Date.now() - t0) / 1000, c = $('#clock'); if (!timed) return void (c.textContent = mmss(s)); const left = E.SEC[items[i].sec].sec - s; c.textContent = left >= 0 ? mmss(left) : '+' + mmss(-left); c.classList.toggle('late', left < 0); };
+  const clock = () => { if (shown || !t0) return; const s = (Date.now() - t0) / 1000, c = $('#clock'); if (!timed) return void (c.textContent = mmss(s)); const left = purse ? purse - res.reduce((a, r) => a + r.ms, 0) / 1000 - s : E.SEC[items[i].sec].sec - s; c.textContent = left >= 0 ? mmss(left) : '+' + mmss(-left); c.classList.toggle('late', left < 0); };
   iv = setInterval(clock, 500);
   const draw = () => {
     const q = items[i]; if (!q) return finish(); sel = null; shown = false; proof = undefined; t0 = Date.now(); setP((offset + i) / total);
@@ -63,7 +63,7 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
   const askSure = () => { $('#f').innerHTML = `<p class="ask">Bu cevaptan emin misin? Dürüst ol, tahminler bilgi sayılmaz.</p><button class="alt" id="c0">Salladım</button><button class="alt" id="c1">Kararsızım</button><button class="go" id="c2">Eminim</button>`; [0, 1, 2].forEach(c => $('#c' + c).onclick = () => commit(c)); };
   const askProof = q => { // successful readers go back to one sentence; make that a habit
     $('#f').innerHTML = `<p class="ask">Metinde hangi cümle bunu kanıtlıyor? O cümleye dokun.</p><button class="alt" id="np">Kanıt bulamadım</button>`; $('#np').onclick = () => { proof = false; askSure(); };
-    $('#pt').innerHTML = sentences(passages[q.pass].text).map(x => `<span class="sn" role="button" tabindex="0">${rich(x)}</span>`).join(' '); $('#pt').closest('.pass').scrollIntoView({ block: 'nearest' });
+    $('#pt').innerHTML = passages[q.pass].text.split(/(\n+)/).map((t, k) => k % 2 ? t.replace(/\n/g, '<br>') : sentences(t).map(x => `<span class="sn" role="button" tabindex="0">${rich(x)}</span>`).join(' ')).join(''); $('#pt').closest('.pass').scrollIntoView({ block: 'nearest' });
     $('#pt').querySelectorAll('.sn').forEach(x => { const pick = () => { if (shown) return; $('#pt').querySelectorAll('.sn').forEach(y => y.classList.toggle('on', y === x)); proof = q.clue.some(c => x.textContent.includes(plain(c)) || plain(c).includes(x.textContent)); if (!$('#c2')) askSure(); }; x.onclick = pick; x.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pick(); } }; });
   };
   const plain = c => c.replace(/\[\[|\]\]/g, '');
@@ -73,7 +73,7 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     if (!feedback) { i++; return draw(); }
     shown = true; explain(q, o);
     const back = timed ? 'Aynı beceriden başka bir soru gelecek.' : 'Tekrar gelecek.', head = ok ? (conf === 2 ? twin[q.id] ? 'Doğru. Önceki yanlışını düzelttin.' : 'Doğru.' : conf === 1 ? 'Doğru, ama emin değildin. ' + back : 'Şansla doğru, bilgi saymıyorum. ' + back) : conf === 2 ? 'Yanlış. Emindin, yani burada yanlış bir bilgi var.' : 'Yanlış.';
-    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}${behind(q, o, `<p>${rich(q.why)}</p>${timed ? `<p class="soft small">Süren ${mmss(a.ms / 1000)}, hedef ${mmss(E.SEC[q.sec].sec)}.</p>` : ''}${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}`)}</div>`; guess(q, o);
+    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}${behind(q, o, `<p>${rich(q.why)}</p>${timed && !purse ? `<p class="soft small">Süren ${mmss(a.ms / 1000)}, hedef ${mmss(E.SEC[q.sec].sec)}.</p>` : ''}${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}`)}</div>`; guess(q, o);
     $('#fb').querySelectorAll('[data-w]').forEach(b => b.onclick = () => { why(q.id, b.dataset.w); $('#fb').querySelectorAll('[data-w]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     ready(q); const pin = $('.pass.box'); $('#fb').style.scrollMarginTop = pin && getComputedStyle(pin).position === 'sticky' && !matchMedia('(min-width:60rem)').matches ? pin.offsetHeight + 'px' : ''; $('#fb').scrollIntoView({ block: q.pass ? 'start' : 'nearest', behavior: 'smooth' });
   };
@@ -99,7 +99,7 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
   const finish = () => {
     clearInterval(iv); closing = () => done(res, true); if (!report || !res.length) return close();
     const ok = res.filter(r => r.ok).length, sum = f => res.reduce((a, r) => a + f(r), 0), sure = r => r.ok && E.effectiveConf(r.conf, r.ms, r.words) === E.SURE, open = res.filter(r => !sure(r)).length, tw = res.filter(r => twin[r.item]), fixed = tw.filter(sure).length; shown = true; setP(1); $('#clock').textContent = ''; $('#w').className = 'wrap';
-    $('#w').innerHTML = `<div class="score" style="margin-top:1rem"><b>${ok}/${res.length}</b><p><strong>${esc(report)}</strong><br>Süren ${mmss(sum(r => r.ms) / 1000)}, sınav hızı ${mmss(sum(r => E.SEC[r.sec].sec))}.</p></div>${tw.length ? `<p style="margin-top:1rem">Önceki ${tw.length} yanlışının ikizini çözdün, ${fixed ? `${fixed} tanesini düzelttin` : 'henüz düzelen yok'}.</p>` : ''}<div class="list" style="margin-top:1.4rem">${res.map(r => `<div class="row"><span class="o ${sure(r) ? 'y' : r.ok ? 'm' : ''}">${r.ok ? '✓' : '✕'}</span><span class="t">${esc(E.SEC[r.sec].name)}</span><span class="n">${mmss(r.ms / 1000)}</span><span class="s">${sure(r) ? 'Emin ve doğru' : !r.ok ? 'Yanlış' : r.conf === E.SURE ? 'Doğru, ama okumadan seçtin' : 'Doğru, ama emin değildin'}${r.ms / 1000 > E.SEC[r.sec].sec * 1.25 ? ` · hedef ${mmss(E.SEC[r.sec].sec)}` : ''}</span></div>`).join('')}</div>${open ? `<p class="note" style="margin-top:1.2rem">${open === 1 ? 'Kaçan ya da emin olmadığın bir soru var. Yerine' : `Kaçan ya da emin olmadığın ${open} soru var. Yerlerine`}, önümüzdeki günlerde aynı beceriyi soran başka sorular gelecek.</p>` : ''}`;
+    $('#w').innerHTML = `<div class="score" style="margin-top:1rem"><b>${ok}/${res.length}</b><p><strong>${esc(report)}</strong><br>Süren ${mmss(sum(r => r.ms) / 1000)}, sınav hızı ${mmss(sum(r => E.SEC[r.sec].sec))}.</p></div>${tw.length ? `<p style="margin-top:1rem">Önceki ${tw.length} yanlışının ikizini çözdün, ${fixed ? `${fixed} tanesini düzelttin` : 'henüz düzelen yok'}.</p>` : ''}<div class="list" style="margin-top:1.4rem">${res.map(r => `<div class="row"><span class="o ${sure(r) ? 'y' : r.ok ? 'm' : ''}">${r.ok ? '✓' : '✕'}</span><span class="t">${esc(E.SEC[r.sec].name)}</span><span class="n">${mmss(r.ms / 1000)}</span><span class="s">${sure(r) ? 'Emin ve doğru' : !r.ok ? 'Yanlış' : r.conf === E.SURE ? 'Doğru, ama okumadan seçtin' : 'Doğru, ama emin değildin'}${!purse && r.ms / 1000 > E.SEC[r.sec].sec * 1.25 ? ` · hedef ${mmss(E.SEC[r.sec].sec)}` : ''}</span></div>`).join('')}</div>${open ? `<p class="note" style="margin-top:1.2rem">${open === 1 ? 'Kaçan ya da emin olmadığın bir soru var. Yerine' : `Kaçan ya da emin olmadığın ${open} soru var. Yerlerine`}, önümüzdeki günlerde aynı beceriyi soran başka sorular gelecek.</p>` : ''}`;
     $('#f').innerHTML = '<button class="go" id="nx">Bitir</button>'; $('#nx').onclick = close; top();
   };
   onKey = e => {
@@ -139,17 +139,18 @@ export function exam({ id, items, passages, done }) {
 // ---------- word cards: every review is a checked test, never "I think I knew it" ----------
 // queue: words due; fresh: unseen words in order; stop introducing once maxMiss of them turned out to be unknown
 export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
-  const fr = new Set(fresh), pend = {}, all = Object.values(words); let q = [], n = 0, miss = 0, cur, step = 'ask', right;
+  const fr = new Set(fresh), pend = {}, all = Object.values(words); let q = [], n = 0, miss = 0, cur, step = 'ask', right, now;
   { const f = [...fresh], d = [...queue]; let k = 0; while (d.length || f.length) { if (d.length) q.push(d.shift()); if ((++k % 2 === 0 || !d.length) && f.length) q.push(f.shift()); } }
   let t0 = 0; open({ onClose: () => done(n, miss) });
-  const forms = around;
+  // the last step to "öğrendin" is taken in a sentence the learner has never seen
+  const fresh2 = w => !!w.ex2 && (boxes(w.w) || 0) >= 2;
   const isGap = w => w.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(w.pos) || (boxes(w.w) || 0) >= 2 || pend[w.w] === 1); // a word added from a text has no wrong options of its own
   const others = (w, seed) => { const ok = all.filter(x => x.w !== w.w && !x.syn.some(y => w.syn.includes(y) || y === w.w) && !w.syn.includes(x.w) && !x.tr.split(/[,;] ?/).some(t => w.tr.includes(t))), same = ok.filter(x => x.pos === w.pos); return E.shuffle(same.length > 8 ? same : ok, seed).slice(0, 3); };
   const draw = () => {
     if (miss >= maxMiss) q = q.filter(x => !fr.has(x) || boxes(x) !== undefined || pend[x] !== undefined);
     cur = q.shift(); if (!cur) { closing = () => done(n, miss); return close(); }
     step = 'ask'; setP(n / (n + q.length + 1)); $('#clock').textContent = q.length + 1;
-    const w = words[cur], g = isGap(w), sd = E.hash(cur) + n, [a, , c] = forms(w), F = [a, 'x', c];
+    const w = words[cur], g = isGap(w), sd = E.hash(cur) + n, F = now = around(w, fresh2(w)), [a, , c] = F;
     const opts = E.shuffle(g ? [[w.form, 1], ...w.d.map(x => [x, 0])] : [[w.tr, 1], ...others(w, sd).map(x => [x.tr, 0])], sd); right = opts.findIndex(o => o[1]);
     $('#w').innerHTML = `<div class="word">${g ? `<p class="stem ex" lang="en" id="ex">${F[0]}<b>____</b>${F[2]}</p>${w.pos === 'kelime eşi' ? `<p class="soft small">${esc(w.tr)}</p>` : ''}` : `<p class="soft small">${esc(w.pos)}</p><p class="w" lang="en">${esc(w.w)}</p>${w.ex ? `<p class="ex" lang="en">${a}<b>${esc(w.form)}</b>${c}</p>` : ''}`}<div class="opts">${opts.map((o, k) => `<button class="opt" id="o${k}" data-k="${k}"><i>${L[k]}</i><span lang="${g ? 'en' : 'tr'}">${esc(o[0])}</span></button>`).join('')}</div><div id="bk" aria-live="polite"></div></div>`;
     t0 = Date.now(); $('#f').innerHTML = `<button class="alt" id="dk">Bilmiyorum</button>`; $('#dk').onclick = () => answer(-1);
@@ -158,8 +159,8 @@ export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
   const answer = k => {
     if (step !== 'ask') return; step = 'back'; const w = words[cur], ok = k === right, isNew = boxes(cur) === undefined && pend[cur] === undefined;
     $('#w').querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; if (j === right) b.classList.add('right'); else if (j === k) b.classList.add('wrong'); else b.hidden = true; });
-    const [a, m, c] = forms(w); if ($('#ex')) $('#ex').innerHTML = `${a}<b>${m}</b>${c}`;
-    $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${w.alt?.length ? `<p class="soft" style="margin-top:.2rem">Bunlarla da olur: <span lang="en">${esc(w.alt.join(', '))}</span></p>` : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
+    const [a, m, c] = now, crossed = ok && fresh2(w) && boxes(cur) === 2; if ($('#ex')) $('#ex').innerHTML = `${a}<b>${m}</b>${c}`;
+    $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${w.alt?.length ? `<p class="soft" style="margin-top:.2rem">Bunlarla da olur: <span lang="en">${esc(w.alt.join(', '))}</span></p>` : ''}${crossed ? '<p class="soft small" style="margin-top:.4rem">Örneğinden başka bir cümlede tanıdın. Bu kelimeyi öğrendin.</p>' : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
     if ($('#sy')) $('#sy').onclick = e => { e.stopPropagation(); speak('«' + w.w + '»'); };
     if (!ok) { if (isNew) miss++; if (pend[cur] === undefined) record(cur, 0); pend[cur] = 0; again(5); } // missed: two spaced right answers today, then tomorrow
     else if (pend[cur] === 0) { pend[cur] = 1; again(12); }
