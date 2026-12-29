@@ -52,11 +52,11 @@ export function attach({ el, out, pass, C, st, rec }) {
       const g = !alone && r.group, hit = g || r.word; on.forEach(y => y.classList.remove('on')); on = g ? x.all.slice(g.a, g.a + g.n) : [s]; on.forEach(y => y.classList.add('on')); quiet(); s.scrollIntoView({ block: 'nearest' });
       if (!hit || hit.pos === 'özel ad') { out.innerHTML = `<div class="gw"><p><b lang="en">${esc(s.textContent)}</b></p><p>${hit && hit.tr !== '-' ? `${esc(hit.tr)} <span class="soft small">özel ad</span>` : 'Özel ad.'}</p></div>`; return; }
       const c = st.cards[hit.h], inDeck = C.W[hit.h], small = [hit.gen && 'Genel anlamı: ' + esc(hit.gen), g && r.word && r.word.pos !== 'özel ad' && `Yalnız <button class="text" id="g1" lang="en">${esc(s.textContent)}</button>`, !g && hit.of && `Listendeki akrabası: <span lang="en">${esc(hit.of)}</span>`, !g && !inDeck && hit.rare && 'Seyrek bir kelime, eklemesen de olur'].filter(Boolean);
-      const adding = () => st.added[hit.h], today = () => Object.values(st.added).filter(a => a.ts >= E.startOfDay(Date.now())).length, label = () => c ? E.wordState(c) === 'ogrendin' ? 'Unutmuşum, tekrar sor' : 'Kartlarında' : adding() ? 'Eklendi, geri al' : 'Kartlarıma ekle';
+      const adding = () => st.added[hit.h], today = () => Object.values(st.added).filter(a => a.ts >= E.startOfDay(Date.now())).length, label = () => c ? /ogrendin|biliyordun/.test(E.wordState(c)) ? 'Unutmuşum, tekrar sor' : 'Kartlarında' : adding() ? 'Eklendi, geri al' : 'Kartlarıma ekle';
       out.innerHTML = `<div class="gw"><p><b lang="en">${esc(hit.h)}</b> <span class="soft small">${esc(hit.pos)}</span>${canSpeak ? `<button class="text" id="gs" aria-label="Dinle">${ICON.say}</button>` : ''}</p><p class="gt">${esc(hit.tr)}</p>${small.length ? `<p class="soft small">${small.join(' · ')}</p>` : ''}</div>${hit.fn && !g || /^(sayı|kısaltma|zamir|belirteç)$/.test(hit.pos) || hit.h.includes('…') ? '' : `<button class="alt" id="ga" aria-pressed="${!!adding()}">${label()}</button>`}`;
       if (out.querySelector('#gs')) out.querySelector('#gs').onclick = () => speak('«' + hit.h + '»');
       if (out.querySelector('#g1')) out.querySelector('#g1').onclick = () => show(s);
-      const ga = out.querySelector('#ga'); if (!ga) return; if (c && E.wordState(c) !== 'ogrendin') ga.disabled = true;
+      const ga = out.querySelector('#ga'); if (!ga) return; if (c && !/ogrendin|biliyordun/.test(E.wordState(c))) ga.disabled = true;
       ga.onclick = async () => {
         ga.disabled = true;
         if (c) { await rec('card', { w: hit.h, g: 0 }); ga.textContent = 'Bugün tekrar gelecek'; return; }

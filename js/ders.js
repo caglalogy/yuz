@@ -8,27 +8,27 @@ import { LEVEL, STATE, stateOf } from './topics.js';
 const files = {}; export const load = id => files[id] ||= fetch(`data/ders/${id}.json`).then(r => { if (!r.ok) throw 0; return r.json(); }).catch(e => { delete files[id]; throw e; });
 // ---------- the way through a lesson ----------
 const stage = (k, h, sub, min) => ({ k, h, sub, min });
-export const stages = t => [stage('gor', 'Önce kendin gör', 'İki soru ve kısa bir metin. Kuralı metinde sen fark edeceksin.', t.mins.gor), ...t.st.map(([h, can, min], i) => stage(String(i + 1), h, can, min)), stage('oku', 'Oku: ' + t.oku, 'Konuyu gerçek bir metnin içinde yakala.', t.mins.oku), stage('sinav', 'Sınavda', 'Dört soru: ilki birlikte, ikincisi adım adım, sonrası tek başına.', t.mins.sinav), stage('kur', 'Kendin kur, kendin anlat', 'Cümle kur, konuyu bir arkadaşına anlatır gibi yaz.', t.mins.kur)];
+export const stages = t => [stage('gor', 'Önce kendin gör', 'İki soru ve kısa bir metin. Kuralı metinde sen fark edeceksin.', t.mins.gor), ...t.st.map(([h, can, min], i) => stage(String(i + 1), h, can, min)), stage('oku', 'Oku: ' + t.oku, 'Konuyu gerçek bir metnin içinde yakala.', t.mins.oku), stage('sinav', 'Sınavda', 'Dört soru: ilki birlikte, ikincisi adım adım, sonrası tek başına.', t.mins.sinav), { ...stage('kur', 'Kendin kur, kendin anlat', 'Dilersen. Cümle kur, konuyu bir arkadaşına anlatır gibi yaz.', t.mins.kur), opt: 1 }];
 export const GOOD = .7;
 const row = (st, id) => st.ders[id] || {};
-export const upcoming = (st, t) => stages(t).find(s => !row(st, t.id)[s.k])?.k ?? (st.topics[t.id]?.score >= E.PASS ? null : 'test');
+export const upcoming = (st, t) => stages(t).find(s => !s.opt && !row(st, t.id)[s.k])?.k ?? (st.topics[t.id]?.score >= E.PASS ? null : 'test');
 const dot = r => !r ? '' : r.right / r.n >= GOOD ? 'y' : 'm';
 // what the last full test said about each station
 function weak(st, t) { const T = st.topics[t.id], s = new Set(); for (const m of T?.miss || []) { const k = m[0] === 't' ? t.map[+m.slice(1)] : m[0] === 'c' ? t.map2?.[+m.slice(1)] : undefined; if (k) s.add(String(k)); } return s; }
 
 export function home(view, id, { C, st, start, quick, lesson, drill }) {
-  const T = C.topics, i = T.findIndex(t => t.id === id), t = T[i]; if (!t) return location.hash = '#konular';
-  const les = C.lessons.find(l => l.id === t.les), s = stateOf(st, id), R = row(st, id), S = stages(t), n = S.filter(x => R[x.k]).length, nx = upcoming(st, t), test = st.topics[id], W = weak(st, t), passed = test?.score >= E.PASS, near = S.find(x => x.k === nx), total = S.reduce((a, x) => a + x.min, 0) + t.mins.test;
+  const T = C.tur.some(t => t.id === id) ? C.tur : C.topics, i = T.findIndex(t => t.id === id), t = T[i]; if (!t) return location.hash = '#konular';
+  const les = C.lessons.find(l => l.id === t.les), s = stateOf(st, id), R = row(st, id), S = stages(t), n = S.filter(x => R[x.k]).length, nx = upcoming(st, t), test = st.topics[id], W = weak(st, t), passed = test?.score >= E.PASS, near = S.find(x => x.k === nx), total = S.reduce((a, x) => a + (x.opt ? 0 : x.min), 0) + t.mins.test;
   const line = (x, j) => { const r = R[x.k], w = W.has(x.k), d = w ? 'm' : passed && !r && +x.k ? 'y' : dot(r); return `<a class="row${x.k === nx ? ' next' : ''}" href="#ders-${id}-${x.k}"><span class="o ${d}">${d === 'y' ? '✓' : d ? '' : j || '?'}</span><span class="t">${md(x.h)}</span><span class="n">${r ? `${r.right}/${r.n}` : x.min + ' dk'}</span><span class="s">${w ? 'Testte buradan kaçırdın, yeniden bak.' : md(x.sub)}</span></a>`; };
   view.innerHTML = `<article class="konu"><p><a href="#konular" class="soft">Konular</a></p><h1>${esc(t.title)}</h1><p class="soft">${esc(t.sub)}</p>
   <p class="small meta"><span>${LEVEL[t.level]}</span><span>${total} dk, istediğin yerde böl</span>${s === 'yeni' ? '' : `<span>${STATE[s]}</span>`}</p>
   <div class="sheet"><p class="core">${md(t.core)}</p><p class="small">${md(t.why)}</p></div>
   ${passed ? done() : ''}
-  <p class="acts" style="margin-top:1.4rem">${nx === 'test' ? '<button class="go" data-t>Teste geç</button>' : near ? `<a class="go btn" href="#ders-${id}-${nx}">${n ? 'Devam et' : 'Derse başla'}</a>` : ''}${!test && !n && !prefs.get('yuz.bil.' + id) ? '<button class="alt" id="bl">Bunu biliyorum</button>' : ''}${n || test ? `<a class="alt btn" href="#ders-${id}-ozet">Özet sayfası</a>` : ''}</p>
-  ${!test && !n ? `<p class="soft small" style="margin-top:.6rem">${prefs.get('yuz.bil.' + id) ? 'Kısa testte eksik çıktı, dersi baştan al.' : 'Biliyorsan 6 soruluk kısa testi çöz. 5 doğru yaparsan konuyu geçersin.'}</p>` : ''}
+  <p class="acts" style="margin-top:1.4rem">${nx === 'test' ? '<button class="go" data-t>Teste geç</button>' : near ? `<a class="go btn" href="#ders-${id}-${nx}">${n ? 'Devam et' : 'Derse başla'}</a>` : ''}${!t.how && !test && !n && !prefs.get('yuz.bil.' + id) ? '<button class="alt" id="bl">Bunu biliyorum</button>' : ''}${n || test ? `<a class="alt btn" href="#ders-${id}-ozet">Özet sayfası</a>` : ''}</p>
+  ${!t.how && !test && !n ? `<p class="soft small" style="margin-top:.6rem">${prefs.get('yuz.bil.' + id) ? 'Kısa testte eksik çıktı, dersi baştan al.' : 'Biliyorsan 6 soruluk kısa testi çöz. 5 doğru yaparsan konuyu geçersin.'}</p>` : ''}
   <section><h2>Öğren</h2><div class="list">${S.slice(0, t.st.length + 1).map(line).join('')}</div></section>
   <section><h2>Pekiştir ve sına</h2><div class="list">${S.slice(t.st.length + 1).map((x, j) => line(x, j + t.st.length + 1)).join('')}<button class="row${nx === 'test' ? ' next' : ''}" data-t><span class="o ${passed ? 'y' : test ? 'm' : ''}">${passed ? '✓' : test ? '' : S.length}</span><span class="t">Test</span><span class="n">${test ? '%' + Math.round(100 * test.score) : t.mins.test + ' dk'}</span><span class="s">12 soru: seç, yaz, hatayı bul. 10 doğru yaparsan iki gün sonra kısa bir testle geri gelir.</span></button></div></section>
-  ${les || C.skills[t.skills[0]] ? `<section><h2>Dilersen</h2><p class="acts">${les ? `<button class="alt" id="ls">${les.min} dakikalık sesli anlatım</button>` : ''}${C.skills[t.skills[0]] ? '<button class="alt" id="dr">Sınav tipi sorular çöz</button>' : ''}</p></section>` : ''}
+  ${!t.how && (les || C.skills[t.skills[0]]) ? `<section><h2>Dilersen</h2><p class="acts">${les ? `<button class="alt" id="ls">${les.min} dakikalık sesli anlatım</button>` : ''}${C.skills[t.skills[0]] ? '<button class="alt" id="dr">Sınav tipi sorular çöz</button>' : ''}</p></section>` : ''}
   <nav class="pn" aria-label="Diğer konular">${T[i - 1] ? `<a href="#konu-${T[i - 1].id}">← ${esc(T[i - 1].title)}</a>` : '<span></span>'}${T[i + 1] ? `<a href="#konu-${T[i + 1].id}">${esc(T[i + 1].title)} →</a>` : ''}</nav></article>`;
   // the proof at the end: every ability with what the learner's own answers say about it
   function done() {
@@ -64,7 +64,7 @@ const text = x => `<div class="txt"><div class="pass"><div id="pt" lang="en">${e
 
 // ---------- one stage on its own page ----------
 export function open(view, arg, X) {
-  const cut = arg.lastIndexOf('-'), id = arg.slice(0, cut), k = arg.slice(cut + 1), t = X.C.topics.find(t => t.id === id); if (!t) return location.hash = '#konular';
+  const cut = arg.lastIndexOf('-'), id = arg.slice(0, cut), k = arg.slice(cut + 1), t = X.C.every.find(t => t.id === id); if (!t) return location.hash = '#konular';
   view.innerHTML = '<p class="wait">Açılıyor…</p>'; const at = location.hash;
   load(id).then(L => { if (location.hash === at) (k === 'ozet' ? sheet : draw)(view, t, L, k, X); }).catch(e => { if (e) console.error(e); if (location.hash === at) view.innerHTML = '<p class="wait">Ders açılamadı. İnternete bağlanınca bir kez aç, sonra çevrimdışı da çalışır.</p>'; });
 }
@@ -93,7 +93,7 @@ function draw(view, t, L, k, X) {
   const foot = fresh => {
     const right = Object.values(res).filter(Boolean).length, full = count() >= total, old = st.ders[id]?.[k];
     if (full && fresh) { const w = k === 'gor' ? (res[0] || 0) + (res[1] || 0) : undefined; rec('ders', { id, k, right, n: total, ...(w !== undefined && { w: old?.w ?? w }) }).then(() => finished(t)); }
-    const miss = Object.keys(res).filter(j => !res[j]), open = total - count(), go = next ? `<a class="${full || old ? 'go' : 'alt'} btn" href="#ders-${id}-${next.k}"><span>Devam: ${md(next.h)}</span></a>` : `<button class="${full || old ? 'go' : 'alt'}" id="tt">Teste geç</button>`;
+    const miss = Object.keys(res).filter(j => !res[j]), open = total - count(), link = c => `<a class="${c} btn" href="#ders-${id}-${next.k}"><span>${next.opt ? 'Dilersen önce' : 'Devam'}: ${md(next.h)}</span></a>`, main = full || old ? 'go' : 'alt', go = next && !next.opt ? link(main) : `<button class="${main}" id="tt">Teste geç</button>${next ? link('alt') : ''}`;
     $('#en', view).innerHTML = `${full ? `<h2>${right === total ? `Bu ${n ? 'durak' : 'bölüm'} tamam.` : right / total >= GOOD ? `Bu ${n ? 'durak' : 'bölüm'} tuttu.` : 'Burayı bir kez daha görmelisin.'}</h2><p>${total} etkinliğin ${right} tanesi doğru.${n && right / total >= GOOD ? ` <strong>${md(Z.can)}</strong>` : ''}</p>` : `<p class="soft">${count() ? `${open} etkinlik kaldı.` : `Etkinlikleri yaptıkça ${n ? 'durak' : 'bölüm'} tamamlanır.`}</p>`}<p class="acts">${full && miss.length ? '<button class="alt" id="rt">Kaçanları yeniden dene</button>' : ''}${go}</p>`;
     if ($('#rt')) $('#rt').onclick = () => { for (const j of miss) { delete res[j]; put(all.find(x => String(x.j) === j), 1); } prefs.set(K, res); foot(); const e = view.querySelector(`[data-task="${miss[0]}"],[data-e="${miss[0]}"]`); e.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
     if ($('#tt')) $('#tt').onclick = () => start([id]);

@@ -41,7 +41,7 @@ export function skillStatus(s) {
   return 'belirsiz';
 }
 
-const WEIGHT = { diag: 1, verify: 1, mock: 2, prova: 1.5, drill: .6, review: 0 };
+const WEIGHT = { diag: 1, verify: 1, cold: 1, /* mixed, timed and unseen, the day after */ mock: 2, prova: 1.5, drill: .6, review: 0 };
 
 export const newState = () => ({ added: {},
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
@@ -59,8 +59,11 @@ export function applyEvent(st, e) {
       const firstTime = it.n === 0;
       it.n++; it[d.ok ? 'right' : 'wrong']++; it.ok = !!d.ok; it.conf = conf; it.last = e.ts; it.choice = d.choice; it.sec = d.sec; it.skill = d.skill;
       // error box: wrong, or right without being sure, stays until answered right + sure on two different days
-      if (!d.ok || conf !== SURE) { it.box = 0; it.due = e.ts + DAY * .8; }
-      else if (it.box !== undefined) { it.box++; it.due = e.ts + DAY * (it.box === 1 ? 2.6 : 99); if (it.box >= 2) delete it.box; }
+      // a twin (another question on the same skill) answers for the question that was missed, so one mistake never becomes two
+      const bx = d.twin && d.twin !== d.item ? st.items[d.twin] : it;
+      if (bx && (!d.ok || conf !== SURE)) { bx.box = 0; bx.due = e.ts + DAY * .8; }
+      else if (bx?.box !== undefined) { bx.box++; bx.due = e.ts + DAY * (bx.box === 1 ? 2.6 : 99); if (bx.box >= 2) delete bx.box; }
+      if (bx) bx.met = e.ts; // when this mistake was last worked on
       if (!firstTime) break; // the same question can never prove knowledge twice
       st.answered++; if (d.ev !== undefined) { st.proof.n++; if (d.ev) st.proof.hit++; }
       const c = ['guess', 'unsure', 'sure'][conf]; st.conf[c]++; if (d.ok) st.conf[c + 'Right']++;
@@ -147,21 +150,25 @@ export function vocabScore(real, realYes, fake, fakeYes) {
 }
 
 // ---------- spaced cards, capped by the exam date ----------
-export const STEPS = [10 / 1440, 1, 2, 4, 7, 11];
+export const STEPS = [10 / 1440, 1, 2, 4, 7, 11], KNEW = 4;
 export const startOfDay = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return +d; };
 export function gradeCard(c, g, ts, examDate) {
   const n = { box: 0, reps: 0, lapses: 0, ...c };
-  n.reps++; n.last = ts;
+  n.reps++; n.last = ts; const last = examDate ? startOfDay(+new Date(examDate + 'T12:00')) - DAY : Infinity;
+  if (g === KNEW || n.known && g > 1) { // known at first sight: asked once more after a week, then left alone
+    n.known = g === KNEW ? 1 : 2; n.box = n.known === 1 ? 4 : 5; const due = startOfDay(ts) + STEPS[4] * DAY; n.due = n.known === 1 && due < last ? due : Infinity; return n;
+  }
+  if (g === 0) delete n.known;
   if (g === 0) { if (n.box > 1) n.lapses++; n.box = 0; }
   else if (g === 1) n.box = Math.max(1, n.box);
   else n.box = Math.min(STEPS.length - 1, n.box + (g === 3 ? 2 : 1));
   const step = STEPS[n.box];
   n.due = step < 1 ? ts + step * DAY : startOfDay(ts) + step * DAY;
-  if (examDate) { const last = startOfDay(+new Date(examDate + 'T12:00')) - DAY; if (n.due > last && ts < last - DAY * .5) n.due = last; }
+  if (n.due > last && ts < last - DAY * .5) n.due = last;
   return n;
 }
 // where a word stands: "ogrendin" needs right answers on different days, because box 3 cannot be reached in one
-export const wordState = c => !c ? 'yeni' : c.box >= 3 ? 'ogrendin' : 'ogreniyor';
+export const wordState = c => !c ? 'yeni' : c.known ? 'biliyordun' : c.box >= 3 ? 'ogrendin' : 'ogreniyor';
 
 // ---------- topics: read, test, come back ----------
 const TSTEPS = [1, 2, 4, 7]; export const PASS = .8;
@@ -205,6 +212,26 @@ export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false
     return out;
   }
   return pool.map(i => ({ i, k: weak(i) + rnd(hash(i.id) + seed) * .5 })).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.i);
+}
+// ---------- the cold set: mixed, timed questions the day after, with a twin for each open mistake ----------
+const single = (pool, st, seed, { easy = false, fresh } = {}) => { // one question: weak and unsettled skills first, on a text that was not read before
+  const read = fresh && new Set(fresh.filter(i => i.pass && st.items[i.id]).map(i => i.pass)), k = i => { const s = st.skills[i.skill], u = skillStatus(s); return (s ? 1 - s.p : .7) + (u === 'belirsiz' || u === 'muhtemel' ? .2 : 0) + (easy ? (3 - (i.lvl || 3)) * .25 : 0) + (read && i.pass && !read.has(i.pass) ? .4 : 0) + rnd(hash(i.id) + seed) * .5; };
+  return pool.map(i => [k(i), i]).sort((a, b) => b[0] - a[0])[0]?.[1];
+};
+export function twins(items, st, now, { max, seed = 1, only = () => true, used = new Set() }) {
+  const by = new Map(items.map(i => [i.id, i])), bank = items.filter(i => i.set === 'bank' && !st.items[i.id] && only(i)), out = [], n = {};
+  const weight = a => (a.ok ? a.conf === GUESS ? 1.5 : 1 : a.conf === SURE ? 3 : 2) + (now - (a.met || a.last) < 2.5 * DAY ? 2 : 0); // yesterday's mistakes first, those made with confidence before the others
+  for (const id of dueErrors(st, now).sort((a, b) => weight(st.items[b]) - weight(st.items[a]) || st.items[b].last - st.items[a].last)) {
+    if (out.length >= max) break; const q = by.get(id); if (!q || !only(q)) continue; if ((n[q.skill] || 0) >= 2 || q.sec === 'okuma' && n.okuma) continue;
+    const t = single(bank.filter(i => i.skill === q.skill && !used.has(i.id)), st, seed) || q; used.add(t.id); out.push([t.id, id]); n[q.skill] = (n[q.skill] || 0) + 1; if (q.sec === 'okuma') n.okuma = 1;
+  }
+  return out;
+}
+export function coldSet(items, st, now, { n, max, secs, seed = 1, only = () => true, easy }) {
+  const used = new Set(), T = twins(items, st, now, { max, seed, only, used }), bank = items.filter(i => i.set === 'bank'), pool = s => bank.filter(i => i.sec === s && !st.items[i.id] && !used.has(i.id) && only(i));
+  const last = s => { const e = st.sections[s]?.ev.at(-1); return e ? Math.min(4, (now - e.ts) / DAY) : 4; }, lost = Object.fromEntries(priorities(st, now).map(x => [x.id, x.lost])), order = secs.map(s => [s, lost[s] * (1 + last(s))]).sort((a, b) => b[1] - a[1]).map(x => x[0]), out = [];
+  for (let turn = 0; out.length < n && turn < 2; turn++) for (const s of order) { if (out.length >= n || turn && s === 'okuma') continue; const q = single(pool(s), st, seed, { easy, fresh: bank }); if (q) { used.add(q.id); out.push([q.id]); } } // one of every type before any type comes twice
+  return shuffle([...out, ...T], seed);
 }
 export const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 export const rnd = a => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };

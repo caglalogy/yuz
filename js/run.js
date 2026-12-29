@@ -16,7 +16,7 @@ function shut() { quiet(); const f = closing; closing = null; onKey = null; clea
 export const close = () => history.back();
 export const wire = ({ keys, clean, end }) => { if (keys) onKey = keys; if (clean) cleanup = clean; if (end) closing = end; }; // for work surfaces that live in other modules
 export const setP = x => { const i = $('#run header .p i'); if (i) i.style.width = 100 * x + '%'; };
-export const top = () => { quiet(); $('#body').scrollTop = 0; // a new page, so the old one stops talking
+export const top = () => { quiet(); $('#body').scrollTo({ top: 0, behavior: 'instant' }); // a new page, so the old one stops talking
   $('#body').focus({ preventScroll: true }); };
 
 // ---------- questions ----------
@@ -33,10 +33,12 @@ function insert(q, o, P) { // show the chosen option inside the gap
 const WHY = [['kelime', 'Kelimeyi bilmiyordum'], ['kural', 'Kuralı bilmiyordum'], ['mantik', 'Bağlantıyı kaçırdım'], ['iki', 'İki şıkta kaldım'], ['dikkat', 'Dikkatsizlik']];
 export const WHYS = Object.fromEntries(WHY);
 // items: question objects; feedback: show the explanation after each; record(answer) stores the event
-export function questions({ items, passages, feedback, ctx, seed, record, why, hint, tap, done, review, total = items.length, offset = 0 }) {
+// timed: a countdown from the exam pace of each type; twin: which earlier mistake a question answers for; report: a page with results at the end
+export function questions({ items, passages, feedback, ctx, seed, record, why, hint, tap, done, review, timed, twin = {}, report, total = items.length, offset = 0 }) {
   let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [];
   open({ onClose: () => done(res, false) }); cleanup = () => clearInterval(iv);
-  iv = setInterval(() => { if (!shown && t0) $('#clock').textContent = mmss((Date.now() - t0) / 1000); }, 500);
+  const clock = () => { if (shown || !t0) return; const s = (Date.now() - t0) / 1000, c = $('#clock'); if (!timed) return void (c.textContent = mmss(s)); const left = E.SEC[items[i].sec].sec - s; c.textContent = left >= 0 ? mmss(left) : '+' + mmss(-left); c.classList.toggle('late', left < 0); };
+  iv = setInterval(clock, 500);
   const draw = () => {
     const q = items[i]; if (!q) return finish(); sel = null; shown = false; proof = undefined; t0 = Date.now(); setP((offset + i) / total);
     const P = q.pass && passages[q.pass]; order = orderOf(q, seed);
@@ -44,7 +46,7 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     $('#w').innerHTML = `${P ? passage(P) : ''}<div><p class="small soft">${esc(E.SEC[q.sec].name)} · ${offset + i + 1} / ${total}</p>${q.stem ? `<p class="stem" lang="en" id="stem">${gapify(rich(q.stem))}</p>` : `<p class="stem">(${q.gap}) numaralı boşluk</p>`}${options(q, order)}<div id="fb"></div></div>`;
     $('#f').innerHTML = `<p class="ask">Önce şıkkı seç, sonra ne kadar emin olduğunu söyle.</p>`;
     $('#w').querySelectorAll('.opt').forEach(b => b.onclick = () => choose(b)); top();
-    if (q.gap) insert(q, null, P);
+    if (timed) clock(); if (q.gap) insert(q, null, P);
     if (review) { // look back at an exam: everything is already answered
       shown = true; const o = review[q.id]; explain(q, o); $('#fb').innerHTML = `<div class="fb"><h2>${o === q.ans ? 'Doğru yaptın, ama emin değildin.' : o < 0 || o === undefined ? 'Boş bırakmıştın.' : 'Yanlış yapmıştın.'}</h2><p>${rich(q.why)}</p></div>`;
       ready(q);
@@ -66,11 +68,11 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
   const plain = c => c.replace(/\[\[|\]\]/g, '');
   const commit = conf => {
     const q = items[i], o = +sel.dataset.o, ok = o === q.ans;
-    const a = { item: q.id, skill: q.skill, sec: q.sec, ok, conf, ms: Math.min(Date.now() - t0, 6e5), choice: o, ctx, words: wordsIn(q), ...(q.f ? { f: q.f } : {}), ...(proof === undefined ? {} : { ev: proof }) }; res.push(a); record(a);
+    const a = { item: q.id, skill: q.skill, sec: q.sec, ok, conf, ...(twin[q.id] && twin[q.id] !== q.id && { twin: twin[q.id] }), ms: Math.min(Date.now() - t0, 6e5), choice: o, ctx, words: wordsIn(q), ...(q.f ? { f: q.f } : {}), ...(proof === undefined ? {} : { ev: proof }) }; res.push(a); record(a);
     if (!feedback) { i++; return draw(); }
     shown = true; explain(q, o);
-    const head = ok ? (conf === 2 ? 'Doğru.' : conf === 1 ? 'Doğru, ama emin değildin. Tekrar gelecek.' : 'Şansla doğru. Bilgi saymıyorum, tekrar gelecek.') : conf === 2 ? 'Yanlış. Emindin, yani burada yanlış bir bilgi var.' : 'Yanlış.';
-    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}<p>${rich(q.why)}</p>${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}</div>`;
+    const back = timed ? 'Aynı beceriden başka bir soru gelecek.' : 'Tekrar gelecek.', head = ok ? (conf === 2 ? twin[q.id] ? 'Doğru. Önceki yanlışını düzelttin.' : 'Doğru.' : conf === 1 ? 'Doğru, ama emin değildin. ' + back : 'Şansla doğru, bilgi saymıyorum. ' + back) : conf === 2 ? 'Yanlış. Emindin, yani burada yanlış bir bilgi var.' : 'Yanlış.';
+    $('#fb').innerHTML = `<div class="fb"><h2>${head}</h2>${proof === undefined ? '' : `<p class="soft">${proof ? 'Kanıt cümlesini de buldun.' : 'Kanıt cümlesini metinde işaretledim.'}</p>`}<p>${rich(q.why)}</p>${timed ? `<p class="soft small">Süren ${mmss(a.ms / 1000)}, hedef ${mmss(E.SEC[q.sec].sec)}.</p>` : ''}${ok || !hint ? '' : hint(q)}${ok || !why ? '' : `<p class="soft small">Neden kaçtı?</p><div class="chips">${WHY.map(([k, t]) => `<button class="chip" data-w="${k}" aria-pressed="false">${t}</button>`).join('')}</div>`}</div>`;
     $('#fb').querySelectorAll('[data-w]').forEach(b => b.onclick = () => { why(q.id, b.dataset.w); $('#fb').querySelectorAll('[data-w]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     ready(q); const pin = $('.pass.box'); $('#fb').style.scrollMarginTop = pin && getComputedStyle(pin).position === 'sticky' && !matchMedia('(min-width:60rem)').matches ? pin.offsetHeight + 'px' : ''; $('#fb').scrollIntoView({ block: q.pass ? 'start' : 'nearest', behavior: 'smooth' });
   };
@@ -82,7 +84,12 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
     else { if (st) { st.innerHTML = /-{3,}/.test(q.stem) && q.sec !== 'okuma' ? fill(q.stem, q.opts[q.ans]) : rich(q.stem); mark(st, q.clue); } if (P) { $('#pt').innerHTML = rich(P.text).replace(/\n/g, '<br>'); mark($('#pt'), q.clue); $('#pt mark')?.scrollIntoView({ block: 'nearest' }); } }
   };
   const mark = (el, clue = []) => { const x = document.createElement('i'); let h = el.innerHTML; for (const c of clue) { x.innerHTML = rich(c); const k = x.innerHTML; /* same quote marks as the page */ if (h.includes(k)) h = h.replace(k, () => '<mark>' + k + '</mark>'); } el.innerHTML = h; };
-  const finish = () => { clearInterval(iv); closing = () => done(res, true); close(); };
+  const finish = () => {
+    clearInterval(iv); closing = () => done(res, true); if (!report || !res.length) return close();
+    const ok = res.filter(r => r.ok).length, sum = f => res.reduce((a, r) => a + f(r), 0), sure = r => r.ok && E.effectiveConf(r.conf, r.ms, r.words) === E.SURE, open = res.filter(r => !sure(r)).length, tw = res.filter(r => twin[r.item]), fixed = tw.filter(sure).length; shown = true; setP(1); $('#clock').textContent = ''; $('#w').className = 'wrap';
+    $('#w').innerHTML = `<div class="score" style="margin-top:1rem"><b>${ok}/${res.length}</b><p><strong>${esc(report)}</strong><br>Süren ${mmss(sum(r => r.ms) / 1000)}, sınav hızı ${mmss(sum(r => E.SEC[r.sec].sec))}.</p></div>${tw.length ? `<p style="margin-top:1rem">Önceki ${tw.length} yanlışının ikizini çözdün, ${fixed ? `${fixed} tanesini düzelttin` : 'henüz düzelen yok'}.</p>` : ''}<div class="list" style="margin-top:1.4rem">${res.map(r => `<div class="row"><span class="o ${sure(r) ? 'y' : r.ok ? 'm' : ''}">${r.ok ? '✓' : '✕'}</span><span class="t">${esc(E.SEC[r.sec].name)}</span><span class="n">${mmss(r.ms / 1000)}</span><span class="s">${sure(r) ? 'Emin ve doğru' : !r.ok ? 'Yanlış' : r.conf === E.SURE ? 'Doğru, ama okumadan seçtin' : 'Doğru, ama emin değildin'}${r.ms / 1000 > E.SEC[r.sec].sec * 1.25 ? ` · hedef ${mmss(E.SEC[r.sec].sec)}` : ''}</span></div>`).join('')}</div>${open ? `<p class="note" style="margin-top:1.2rem">${open === 1 ? 'Kaçan ya da emin olmadığın bir soru var. Yerine' : `Kaçan ya da emin olmadığın ${open} soru var. Yerlerine`}, önümüzdeki günlerde aynı beceriyi soran başka sorular gelecek.</p>` : ''}`;
+    $('#f').innerHTML = '<button class="go" id="nx">Bitir</button>'; $('#nx').onclick = close; top();
+  };
   onKey = e => {
     if (shown) { if (e.key === 'Enter' || e.key === ' ') { if (e.target.closest('#gl button')) return; e.preventDefault(); $('#nx')?.click(); } else if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); $('#gl')?.step?.(e.key === 'ArrowRight' ? 1 : -1); } return; }
     const k = L.indexOf(e.key.toUpperCase()); if (k >= 0) { $('#o' + k)?.click(); return; }
@@ -122,7 +129,7 @@ export function exam({ id, items, passages, done }) {
 export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
   const fr = new Set(fresh), pend = {}, all = Object.values(words); let q = [], n = 0, miss = 0, cur, step = 'ask', right;
   { const f = [...fresh], d = [...queue]; let k = 0; while (d.length || f.length) { if (d.length) q.push(d.shift()); if ((++k % 2 === 0 || !d.length) && f.length) q.push(f.shift()); } }
-  open({ onClose: () => done(n, miss) });
+  let t0 = 0; open({ onClose: () => done(n, miss) });
   const forms = around;
   const isGap = w => w.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(w.pos) || (boxes(w.w) || 0) >= 2 || pend[w.w] === 1); // a word added from a text has no wrong options of its own
   const others = (w, seed) => { const ok = all.filter(x => x.w !== w.w && !x.syn.some(y => w.syn.includes(y) || y === w.w) && !w.syn.includes(x.w) && !x.tr.split(/[,;] ?/).some(t => w.tr.includes(t))), same = ok.filter(x => x.pos === w.pos); return E.shuffle(same.length > 8 ? same : ok, seed).slice(0, 3); };
@@ -133,7 +140,7 @@ export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
     const w = words[cur], g = isGap(w), sd = E.hash(cur) + n, [a, , c] = forms(w), F = [a, 'x', c];
     const opts = E.shuffle(g ? [[w.form, 1], ...w.d.map(x => [x, 0])] : [[w.tr, 1], ...others(w, sd).map(x => [x.tr, 0])], sd); right = opts.findIndex(o => o[1]);
     $('#w').innerHTML = `<div class="word">${g ? `<p class="stem ex" lang="en" id="ex">${F[0]}<b>____</b>${F[2]}</p>${w.pos === 'kelime eşi' ? `<p class="soft small">${esc(w.tr)}</p>` : ''}` : `<p class="soft small">${esc(w.pos)}</p><p class="w" lang="en">${esc(w.w)}</p>${w.ex ? `<p class="ex" lang="en">${a}<b>${esc(w.form)}</b>${c}</p>` : ''}`}<div class="opts">${opts.map((o, k) => `<button class="opt" id="o${k}" data-k="${k}"><i>${L[k]}</i><span lang="${g ? 'en' : 'tr'}">${esc(o[0])}</span></button>`).join('')}</div><div id="bk" aria-live="polite"></div></div>`;
-    $('#f').innerHTML = `<button class="alt" id="dk">Bilmiyorum</button>`; $('#dk').onclick = () => answer(-1);
+    t0 = Date.now(); $('#f').innerHTML = `<button class="alt" id="dk">Bilmiyorum</button>`; $('#dk').onclick = () => answer(-1);
     $('#w').querySelectorAll('.opt').forEach(b => b.onclick = () => answer(+b.dataset.k)); top();
   };
   const answer = k => {
@@ -144,7 +151,7 @@ export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
     if ($('#sy')) $('#sy').onclick = e => { e.stopPropagation(); speak('«' + w.w + '»'); };
     if (!ok) { if (isNew) miss++; if (pend[cur] === undefined) record(cur, 0); pend[cur] = 0; again(5); } // missed: two spaced right answers today, then tomorrow
     else if (pend[cur] === 0) { pend[cur] = 1; again(12); }
-    else { delete pend[cur]; record(cur, isNew ? 3 : 2); }
+    else { delete pend[cur]; record(cur, !isNew ? 2 : Date.now() - t0 < ($('#ex') ? 11e3 : 7e3) ? E.KNEW : 3); } // recognised at once: already known; after a long look it may be luck, so it comes back sooner
     n++; $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = draw; $('#nx').scrollIntoView({ block: 'nearest' });
   };
   const again = d => q.splice(Math.min(q.length, d), 0, cur);

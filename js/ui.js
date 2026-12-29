@@ -12,8 +12,7 @@ export function lit(text, marks = []) { // highlight clue fragments
 }
 // the chosen option appears inside the gap, as on the real e-YDS screen
 export const gapify = h => h.replace(/(\(\d\)\s*)?-{3,}/g, '<span class="gap">$&</span>');
-export function fill(text, opt, gap) {
-  const h = rich(text);
+export function fill(text, opt, gap, h = rich(text)) {
   if (gap) return gapify(h.replace(new RegExp('\\(' + gap + '\\)\\s*-{3,}'), () => `<ins>(${gap}) ${opt == null ? '\u2013\u2013\u2013\u2013' : rich(opt)}</ins>`));
   if (opt == null) return gapify(h);
   const n = (h.match(/-{3,}/g) || []).length, p = opt.split(/\s*\/\s*/); let k = 0;

@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
-import * as E from '../js/engine.js'; import { needQueue, parts } from '../js/plan.js'; import { check, index } from '../tools/ders.mjs';
+import * as E from '../js/engine.js'; import { METHOD, needQueue, parts } from '../js/plan.js'; import { check, index } from '../tools/ders.mjs';
 const load = n => JSON.parse(fs.readFileSync(new URL('../data/' + n + '.json', import.meta.url)));
-const T = load('topics'), F = load('feed'), W = load('words'), SK = load('skills'), LES = load('lessons'), day = (d, h = 10) => +new Date('2026-12-28T00:00') + d * E.DAY + h * 36e5;
+const T = load('topics'), ALL = [...T.types, ...T.list], F = load('feed'), W = load('words'), SK = load('skills'), LES = load('lessons'), day = (d, h = 10) => +new Date('2026-12-28T00:00') + d * E.DAY + h * 36e5;
 const ev = (kind, data, ts) => ({ id: Math.random().toString(36), ts, kind, data }), S = l => E.reduce([ev('profile', { examDate: '2027-01-16', hours: 4 }, day(0, 0)), ...l]);
 const tst = (right, d, h) => ev('topic', { id: 'x', right, n: 12, miss: ['t1'] }, day(d, h));
 
@@ -29,6 +29,20 @@ test('a word counts as learned only after answers on different days', () => {
   const c = (g, d) => ev('card', { w: 'emerge', g }, day(d)); assert.equal(E.wordState(undefined), 'yeni');
   assert.equal(E.wordState(S([c(3, 0)]).cards.emerge), 'ogreniyor'); assert.equal(E.wordState(S([c(3, 0), c(2, 2)]).cards.emerge), 'ogrendin'); assert.equal(E.wordState(S([c(3, 0), c(2, 2), c(0, 6)]).cards.emerge), 'ogreniyor');
 });
+test('a word known at first sight is asked once more and then left alone', () => {
+  const c = (g, d) => ev('card', { w: 'emerge', g }, day(d)), w = l => S(l).cards.emerge; let x = w([c(E.KNEW, 0)]);
+  assert.equal(E.wordState(x), 'biliyordun'); assert.equal(x.due, day(7, 0)); assert.equal(w([c(E.KNEW, 0), c(2, 7)]).due, Infinity); assert.equal(E.wordState(w([c(E.KNEW, 0), c(2, 7)])), 'biliyordun');
+  x = w([c(E.KNEW, 0), c(0, 7)]); assert.equal(E.wordState(x), 'ogreniyor'); assert.ok(x.due < day(8), 'forgotten: back to learning');
+  assert.equal(w([c(E.KNEW, 15)]).due, Infinity, 'too late for another check');
+});
+test('a twin settles the mistake it stands for and never adds a second one', () => {
+  const I = load('items').filter(i => i.set === 'bank' && i.skill === 'r-detail'), [a, b, c] = I, ans = (q, ok, d, more) => ev('ans', { item: q.id, skill: q.skill, sec: q.sec, ok, conf: 2, ms: 9000, ctx: 'cold', ...more }, day(d));
+  const st = S([ans(a, false, 0)]); assert.deepEqual(E.dueErrors(st, day(1)), [a.id]);
+  const [[t, m]] = E.twins(load('items'), st, day(1), { max: 4 }); assert.equal(m, a.id); assert.notEqual(t, a.id); assert.equal(I.find(i => i.id === t).skill, a.skill);
+  E.applyEvent(st, ans(b, false, 1, { twin: a.id })); assert.equal(st.items[b.id].box, undefined, 'the twin itself is no second mistake'); assert.deepEqual(E.dueErrors(st, day(2)), [a.id]);
+  E.applyEvent(st, ans(c, true, 2, { twin: a.id })); assert.equal(E.dueErrors(st, day(3)).length, 0); assert.deepEqual(E.dueErrors(st, day(5)), [a.id], 'asked once more after a few days');
+  E.applyEvent(st, ans(I[3], true, 5, { twin: a.id })); assert.equal(st.items[a.id].box, undefined); assert.equal(E.dueErrors(st, day(16)).length, 0, 'two right twins settle it');
+});
 test('the plan offers the needed lesson first and moves on when it is done', () => {
   const C = { topics: T.list, skills: SK, items: load('items') }, st = S([]), miss = (id, n) => { for (const i of C.items.filter(i => i.top?.[0] === id && i.set === 'diag').slice(0, n)) E.applyEvent(st, ev('ans', { item: i.id, skill: i.skill, sec: i.sec, ok: false, conf: 0, ms: 9000, ctx: 'diag' }, day(0))); };
   for (const s of Object.keys(SK)) if (s.startsWith('g-')) st.skills[s] = { p: .9, seen: 5, sureRight: 4, wrong: 0, days: [1, 2] }; st.skills['g-passive'].p = .2; miss('p-edilgen', 3);
@@ -42,6 +56,10 @@ test('grammar questions wait for their lesson', () => {
   assert.equal(items.filter(E.fair(st, T.list)).length, 0); E.applyEvent(st, ev('topic', { id: 'p-edilgen', right: 11, n: 12 }, day(0))); const l = items.filter(E.fair(st, T.list)); assert.ok(l.length >= 4 && l.every(i => i.top.every(x => x === 'p-edilgen')));
 });
 
+test('options keep their places when the explanation counts them', async () => {
+  globalThis.document = { querySelector: () => null, addEventListener() {} }; globalThis.addEventListener = () => {}; globalThis.localStorage = { getItem: () => null, setItem() {} }; const { PLACED } = await import('../js/tasks.js');
+  for (const x of ['İlk şık gücü artırıyor.', 'Üçüncüsü ters.', 'yalnız ikinci şık ikisini de söylüyor', 'Metin belli; sonuncusu olmuş sayıyor.']) assert.ok(PLACED.test(x), x); for (const x of ['Diğerleri konu dışı.', 'Bu bir ilke.', 'Son yıllarda arttı.']) assert.ok(!PLACED.test(x), x);
+});
 test('every matching round has exactly one solution', async () => {
   globalThis.document = { querySelector: () => null, addEventListener() {} }; globalThis.addEventListener = () => {}; globalThis.localStorage = { getItem: () => null, setItem() {} };
   const { pairs } = await import('../js/play.js'), C = { words: W, deck: W }, st = E.newState(), H = new Map(W.map(w => [w.w, w]));
@@ -54,8 +72,8 @@ test('every matching round has exactly one solution', async () => {
 // ---------- content ----------
 const Q = q => { if (q.t === 'mc') { assert.ok(q.ans >= 0 && q.ans < q.opts.length, q.q); assert.equal(new Set(q.opts).size, q.opts.length, q.q); } else if (q.t === 'write') { assert.equal(q.q.split('----').length, 2, q.q); assert.ok(q.ans.length); } else { const n = q.q.match(/\[\[.+?\]\]/g).length; assert.ok(q.t === 'err' && n >= 3 && q.ans < n && q.fix, q.q); } assert.ok(q.why, q.q); };
 test('the library is complete', () => {
-  assert.equal(T.list.length, 36); assert.equal(new Set(T.list.map(t => t.id)).size, 36); const all = [];
-  for (const t of T.list) { assert.ok(T.groups[t.group], t.id); assert.ok(!t.les || LES.some(l => l.id === t.les), t.id); for (const s of t.skills) assert.ok(SK[s], t.id + ' ' + s); assert.equal(t.test.length, 12, t.id); assert.ok(t.parts.length >= 4 && t.parts.every(p => p.check && !p.blocks)); const q = [...t.warm, ...t.parts.map(p => p.check), ...t.test]; q.forEach(Q); all.push(...q.map(x => x.q)); }
+  assert.equal(T.list.length, 36); assert.equal(ALL.length, 38); assert.equal(new Set(ALL.map(t => t.id)).size, ALL.length); const all = []; assert.ok(T.types.every(t => t.how) && Object.values(METHOD).every(m => T.types.some(t => t.id === m)));
+  for (const t of ALL) { assert.ok(T.groups[t.group], t.id); assert.ok(!t.les || LES.some(l => l.id === t.les), t.id); for (const s of t.skills) assert.ok(SK[s], t.id + ' ' + s); assert.equal(t.test.length, 12, t.id); assert.ok(t.parts.length >= 4 && t.parts.every(p => p.check && !p.blocks)); const q = [...t.warm, ...t.parts.map(p => p.check), ...t.test]; q.forEach(Q); all.push(...q.map(x => x.q)); }
   assert.equal(new Set(all).size, all.length, 'no question twice');
   for (const s of Object.keys(SK).filter(s => s.startsWith('g-'))) assert.ok(T.list.some(t => t.skills.includes(s)), s + ' has no topic');
 });
@@ -64,8 +82,8 @@ const lesson = id => JSON.parse(fs.readFileSync(new URL(`../data/ders/${id}.json
   [...L.scene.flow, ...L.st.flatMap(z => z.flow), ...L.read.flow, ...L.make].forEach(go); L.exam.forEach(q => add(q.q)); return out;
 };
 test('every lesson is complete, and what the app loads at start agrees with it', () => {
-  const files = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), seen = new Map(), tests = new Set(T.list.flatMap(t => [...t.warm, ...t.parts.map(p => p.check), ...t.test].map(q => q.q.replace(/\[\[|\]\]/g, ''))));
-  for (const t of T.list) {
+  const files = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), seen = new Map(), tests = new Set(ALL.flatMap(t => [...t.warm, ...t.parts.map(p => p.check), ...t.test].map(q => q.q.replace(/\[\[|\]\]/g, ''))));
+  for (const t of ALL) {
     const L = lesson(t.id); assert.deepEqual(check(L, t), [], t.id); assert.deepEqual(index(L, t), { st: t.st, oku: t.oku, map: t.map, mins: t.mins }, t.id + ': run tools/ders.mjs build'); assert.equal(t.min, t.a + t.b); assert.ok(t.min >= 25 && t.min <= 90, t.id + ' takes ' + t.min); assert.ok(files.includes(t.id), t.id + ' is not stored for offline use');
     assert.ok(new Set(t.map).size >= t.st.length - 2, t.id + ': most stations are tested'); for (const s of new Set(english(L))) { assert.ok(!seen.has(s), `${t.id} and ${seen.get(s)}: ${s}`); seen.set(s, t.id); assert.ok(!tests.has(s), t.id + ' gives away a test question: ' + s); }
   }
@@ -90,7 +108,7 @@ test('every word of every text opens', () => {
     const d = dictionary({ deck: W }, G), miss = new Map(), see = (t, p) => { const T = tokens(t.replace(/\[\[|\]\]/g, '')); T.forEach((w, i) => { const r = d.look(T, i, p); if (!r.word && !r.group) miss.set(w, (miss.get(w) || 0) + 1); else for (const x of [r.word, r.group]) if (x) assert.ok(x.h && x.pos && x.tr, w); }); };
     for (const id in P) { assert.ok(G.p[id], id + ' was read'); see(P[id].text, G.p[id]); for (const [s] of G.p[id].ph) assert.ok(P[id].text.replace(/’/g, "'").includes(s.replace(/’/g, "'")), id + ': ' + s); }
     for (const q of I) { if (q.stem && !TR.test(q.stem)) see(q.stem); for (const o of q.opts) if (!TR.test(o)) see(o); }
-    for (const t of T.list) for (const x of [lesson(t.id).scene.text, lesson(t.id).read.text]) { const K = tokens(x), raw = x.match(/[\p{L}]+(?:['’-][\p{L}]+)*/gu); K.forEach((w, i) => { const r = d.look(K, i); assert.ok(r.word || r.group || /^\p{Lu}/u.test(raw[i]) || w.length < 2, `${t.id}: no meaning for ${w}`); }); }
+    for (const t of ALL) for (const x of [lesson(t.id).scene.text, lesson(t.id).read.text]) { const K = tokens(x), raw = x.match(/[\p{L}]+(?:['’-][\p{L}]+)*/gu); K.forEach((w, i) => { const r = d.look(K, i); assert.ok(r.word || r.group || /^\p{Lu}/u.test(raw[i]) || w.length < 2, `${t.id}: no meaning for ${w}`); }); }
     const odd = [...miss.keys()].filter(w => w.length > 1); assert.ok(odd.length < 260, 'only names stay without a meaning: ' + odd.length);
   });
 });

@@ -1,6 +1,6 @@
 // Offline support. Bump V on every release so phones pick up the new files.
-const V = 'yuz-14';
-const DERS = 'z-harita z-genis z-gecmis z-perfect z-pastperf z-gelecek z-uyum m-guc m-zorunluluk m-tahmin m-gecmis p-edilgen p-rapor f-mastar f-cati f-kisaltma c-sifat c-isim c-kosul c-wish b-sistem b-zitlik b-neden b-zamankosul b-ekleme b-ikili e-fiil e-sifatisim e-zamanyer i-miktar i-karsilastirma i-zamir i-artikel i-ekler s-uzun s-devrik'.split(' ');
+const V = 'yuz-15';
+const DERS = 'dort yan z-harita z-genis z-gecmis z-perfect z-pastperf z-gelecek z-uyum m-guc m-zorunluluk m-tahmin m-gecmis p-edilgen p-rapor f-mastar f-cati f-kisaltma c-sifat c-isim c-kosul c-wish b-sistem b-zitlik b-neden b-zamankosul b-ekleme b-ikili e-fiil e-sifatisim e-zamanyer i-miktar i-karsilastirma i-zamir i-artikel i-ekler s-uzun s-devrik'.split(' ');
 const FILES = ['./', 'index.html', 'app.css', 'manifest.webmanifest', 'js/main.js', 'js/ui.js', 'js/run.js', 'js/engine.js', 'js/plan.js', 'js/topics.js', 'js/ders.js', 'js/tasks.js', 'js/words.js', 'js/play.js', 'js/gloss.js', 'js/kalip.js', 'js/store.js', 'js/config.js', 'fonts/archivo-latin-wght-normal.woff2', 'fonts/archivo-latin-ext-wght-normal.woff2', 'icons/192.png', 'icons/180.png', ...['items', 'passages', 'words', 'vocab', 'skills', 'lessons', 'mocks', 'method', 'topics', 'feed', 'gloss', 'kalip'].map(n => 'data/' + n + '.json'), ...DERS.map(n => `data/ders/${n}.json`)];
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x !== 'yuz-ses').map(x => caches.delete(x)))).then(() => clients.claim())));

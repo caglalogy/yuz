@@ -1,5 +1,5 @@
 // Turns the measured state into today's work. Pure: same input, same plan.
-import { SECTIONS, SEC, PRIOR, priorities, skillStatus, learned, studied, fair } from './engine.js';
+import { SECTIONS, SEC, PRIOR, priorities, skillStatus, learned, studied, fair, coldSet, hash } from './engine.js';
 export const phaseOf = left => left > 14 ? 'Temel dönem' : left > 7 ? 'Hız dönemi' : left > 3 ? 'Sınav provası' : left > 0 ? 'Son düzlük' : '';
 // days left -> full exam. Real booklets only for people who own them.
 const MOCKS = { real: [[17, 'mock', '2025-1'], [13, 'prova', 'prova1'], [10, 'mock', '2026-1'], [7, 'prova', 'prova2'], [4, 'mock', '2026-2']], none: [[14, 'prova', 'prova1'], [5, 'prova', 'prova2']],
@@ -20,12 +20,14 @@ const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 
 const lastMockDay = st => Object.entries(st.days).filter(([, d]) => d.deneme?.done).map(([k]) => k).sort().at(-1);
 
 // ---------- lessons in the day ----------
-// a lesson is planned in two parts: first the stations, then reading, exam questions, own sentences and the test
-const PART = { a: t => [['gor', t.mins.gor], ...t.st.map((x, i) => [i + 1, x[2]])], b: t => [['oku', t.mins.oku], ['sinav', t.mins.sinav], ['kur', t.mins.kur], ['test', t.mins.test]] };
+// a lesson is planned in two parts: first the stations, then reading, exam questions and the test; own sentences are a choice
+const PART = { a: t => [['gor', t.mins.gor], ...t.st.map((x, i) => [i + 1, x[2]])], b: t => [['oku', t.mins.oku], ['sinav', t.mins.sinav], ['test', t.mins.test]] };
 export const partMin = (t, u, st) => PART[u](t).reduce((m, [k, x]) => m + (st?.ders[t.id]?.[k] ? 0 : x), 0);
 export const partDone = (st, t, u) => u === 'a' ? studied(st, t) : !!st.topics[t.id];
 // minutes a day for lessons: more while the exam is far, none on the last two days
-const share = (st, H, left) => left <= 2 ? 0 : Math.round(H * (st.profile.path === 'sifir' ? H < 90 ? .6 : left > 10 ? .5 : .42 : left > 10 ? .44 : left > 5 ? .36 : .25));
+const share = (st, H, left, type) => left <= 2 ? 0 : Math.round(H * (st.profile.path === 'sifir' ? left > 10 || H < 90 ? .5 : .42 : type === undefined ? left > 10 ? .44 : left > 5 ? .36 : .25 : type ? .46 : left > 5 ? .38 : .3));
+// lessons on how to read options: which question types lean on which method
+export const METHOD = { okuma: 'dort', ceviri: 'dort', yakin: 'dort', cumle: 'yan', diyalog: 'yan', paragraf: 'yan', bozan: 'yan' };
 // parts for one day, in order: [part, topic, minutes, stages]. The stations of a long lesson may be spread over two days, reading and test stay together
 export function parts(st, queue, budget, close) { // close: too late to begin what cannot be finished today
   const out = []; let m = 0; if (budget <= 0) return out;
@@ -56,7 +58,7 @@ export const TYPES = ['kelime', 'gramer', 'ceviri', 'diyalog', 'cumle', 'cloze',
 // minutes for lessons that are left before the last two days, full exams and the days after them taken into account
 export function lessonRoom(st, H, left) {
   const M = H >= 150 ? mocksOf(st).filter(x => x[0] < left && x[0] > 2 && !st.mocks.some(y => y.mock === x[2])).map(x => x[0]) : []; let m = 0;
-  for (let l = left; l > 2; l--) if (!M.includes(l)) m += share(st, H, l) * (M.includes(l + 1) ? .5 : 1) * (H < 90 ? .67 : 1); return m;
+  for (let l = left; l > 2; l--) if (!M.includes(l)) m += share(st, H, l) * (M.includes(l + 1) ? .5 : 1); return m;
 }
 // lessons not finished yet, in teaching order; when they do not all fit, these stay: something from every family, conjunctions first because the exam asks them most
 const CORE = ['z-harita', 'b-sistem', 'z-perfect', 'p-edilgen', 'b-zitlik', 'e-fiil', 's-uzun', 'b-neden', 'z-genis', 'b-zamankosul', 'f-mastar', 'm-guc', 'b-ikili', 'f-kisaltma', 'z-pastperf', 'm-gecmis', 'e-sifatisim', 'b-ekleme', 'z-gelecek', 'c-sifat', 'e-zamanyer', 'c-isim', 'c-kosul', 'z-gecmis'];
@@ -87,7 +89,7 @@ function build(x) {
   else if (!round && p.examDate === '2027-01-16' && today < '2027-01-04' && !Object.entries(st.days).some(([d, v]) => d !== today && v.ais?.done)) add({ id: 'ais', title: 'Başvuru hazırlığı', sub: 'AİS şifren çalışıyor mu, fotoğrafın geçerli mi, bak. Eksikse 4 Ocak\'tan önce başvuru merkezine gitmen gerekir. e-YDS yalnız Adana, Ankara, İstanbul ve İzmir\'de.', min: 10, go: 'link', twice: true, url: 'https://ais.osym.gov.tr' });
   if (left <= 0) return { title: 'Sınav günü', note: 'Bugün çalışma yok.', blocks: [{ title: 'Kontrol noktaların', sub: '16. soru 15 dk, 26. soru 30 dk, 36. soru 45 dk, 42. soru 55 dk, 62. soru 1 sa 50 dk, 80. soru 2 sa 35 dk. Boş bırakma. Puansız deneme soruları eklenebilir, fazladan soru görürsen şaşırma. Salona en geç 13.30\'da giriliyor, bir saat önce orada ol.', min: 0, go: 'tick', id: 'sinav', done: done('sinav') }] };
 
-  const zero = p.path === 'sifir', P = st.plans[planKey(today, round)], P0 = (P?.path || '') === (zero ? 'sifir' : '') ? P : undefined, F = P0?.v === 2 ? P0 : undefined; // today's choices stay fixed while the numbers move; a plan made by an older version keeps only its question types
+  const zero = p.path === 'sifir', P = st.plans[planKey(today, round)], P0 = (P?.path || '') === (zero ? 'sifir' : '') ? P : undefined, neu = !P0 || (P0.v || 1) >= 3, F = P0?.v >= 2 ? P0 : undefined; /* a day that began under the older plan ends under it */ // today's choices stay fixed while the numbers move; a plan made by an older version keeps only its question types
   // 1. level test first, unless the learner starts from scratch
   const open = diagLeft.filter(d => d.left);
   if (!zero && (open.length || st.vocab.known === undefined)) {
@@ -126,13 +128,14 @@ function build(x) {
     return { title: 'Deneme günü', note: 'Analiz yarın. Bugün sonucu gör, üzerinde durma.', blocks: B };
   }
 
-  const all = C.topics, find = id => all.find(t => t.id === id), zq = zero ? topicQueue(st, C, lessonRoom(st, H, left)) : needQueue(st, C), ztypes = TYPES.filter(tip), scratch = zero && (F ? !!F.tops : left > 2 && (zq.length || ztypes.length));
+  const tur = neu && (!zero || zdays >= 1) ? (C.tur || []).filter(t => !st.topics[t.id]) : []; // methods still to be learned; from scratch they wait for the second day
+  const all = C.topics, find = id => all.find(t => t.id === id) || C.tur?.find(t => t.id === id), gq = zero ? topicQueue(st, C, lessonRoom(st, H, left) - tur.reduce((m, t) => m + partMin(t, 'a', st) + partMin(t, 'b', st), 0)) : needQueue(st, C), zq = [...tur.slice(0, 1), ...gq, ...tur.slice(1)] /* one method a day, grammar next to it */, ztypes = (H < 150 ? [...TYPES.slice(0, 5), 'okuma', ...TYPES.slice(5).filter(s => s !== 'okuma')] : TYPES).filter(tip), /* on short days reading may not wait for the other types */ scratch = zero && (F ? !!F.tops : left > 2 && (zq.length || ztypes.length));
 
   // 4. ordinary day: hardest thinking first, words at both ends of the day
   const lm = lastMockDay(st), an = done('analiz') ? st.mocks.at(-1) : lm && daysBetween(lm, today) >= (round ? 0 : 1) && !Object.entries(st.days).some(([d, v]) => d >= lm && did(v, 'analiz')) && st.mocks.at(-1);
   if (round) add({ id: 'k1', title: 'Kelime', sub: newOk ? `${due ? `Bekleyen ${due} kart ve ` : ''}${fresh} yeni kelime` : 'Sadece bekleyen kartlar', min: 20 * k, go: 'cards', fresh: newOk ? fresh : 0 });
-  else if (scratch) add({ id: 'k1', title: 'Sabah: kelime', sub: `${due ? `Bekleyen ${due} kart ve ` : ''}${Math.ceil(fresh * .4)} yeni kelime, kolaydan zora. Anlamını bildiğin kelime listeden düşer.`, min: (zdays ? 35 : 25) * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
-  else add({ id: 'k1', title: 'Sabah: kelime', sub: newOk ? `Bekleyen ${due} kart ve ${Math.ceil(fresh * .4)} yeni kelime` : `Bekleyen ${due} kart. Artık yeni kelime yok.`, min: 35 * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
+  else if (scratch) add({ id: 'k1', title: 'Sabah: kelime', sub: `${due ? `Bekleyen ${due} kart ve ` : ''}${Math.ceil(fresh * .4)} yeni kelime, kolaydan zora. Anlamını bildiğin kelime listeden düşer.`, min: (neu ? zdays ? 30 : 25 : zdays ? 35 : 25) * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
+  else add({ id: 'k1', title: 'Sabah: kelime', sub: newOk ? `Bekleyen ${due} kart ve ${Math.ceil(fresh * .4)} yeni kelime` : `Bekleyen ${due} kart. Artık yeni kelime yok.`, min: (neu ? 25 : 35) * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
   const said = id => Object.values(st.days).some(v => did(v, id)), les = id => C.lessons.find(l => l.id === id);
   const small = () => {
     if (les('kisa-yol') && (!st.lessons['kisa-yol'] || done('kisa'))) add({ id: 'kisa', title: 'Kısa yol', sub: '240 gerçek sorudan çıkan kısa kurallar', min: les('kisa-yol').min, go: 'lesson', les: 'kisa-yol' });
@@ -141,7 +144,7 @@ function build(x) {
   };
   if (!scratch || zdays >= 4 || left <= 11) small();
   if (an) add({ id: 'analiz', title: 'Deneme analizi', sub: 'Yanlışları ve emin olmadan yaptıklarını kitapçıktan yeniden çöz, sonra nota bak.', min: 60 * k, go: 'go', hash: '#deneme-' + an.mock });
-  if (!scratch && verifyLeft && left > 9 && !an) add({ id: 'dog', title: 'Kesinleştirme turu', sub: `Henüz kanıtlanmamış beceriler için ${Math.min(24, verifyLeft)} yeni soru`, min: 25 * k, go: 'verify', drop: 2.5 });
+  if (!neu && !scratch && verifyLeft && left > 9 && !an) add({ id: 'dog', title: 'Kesinleştirme turu', sub: `Henüz kanıtlanmamış beceriler için ${Math.min(24, verifyLeft)} yeni soru`, min: 25 * k, go: 'verify', drop: 2.5 });
   const free = s => C.items.filter(i => i.set === 'bank' && i.sec === s && !st.items[i.id]).length, again = (s, n, id) => free(s) || done(id) ? '' : `Yeni soru kalmadı. Çözdüklerinden ${n} tanesi yeniden, açıklamalı.`;
   // reading is a quarter of the exam: it is in every ordinary day, long or short
   // points at risk decide, but a section practised recently steps back so that all of them get their turn
@@ -149,13 +152,13 @@ function build(x) {
   const order = pr.map(s => s.id).filter(s => s !== 'kelime' && s !== 'gramer').map(s => [s, T[s].lost * recent(s) * (tip(s) ? left <= 10 ? 99 : 2.5 : 1) * (free(s) < 6 ? .05 : 1)]).sort((a, b) => b[1] - a[1]).map(x => x[0]) /* a type whose method is still untaught comes first, one without new questions last */;
   const sum = () => B.reduce((t, b) => t + b.min, 0), fit = () => { // too much for today: the least urgent blocks go first
     const cut = []; if (F) return B.splice(0, B.length, ...B.filter(b => b.done || b.extra || F.ids.includes(b.id)));
-    while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); if (!/^[st]-/.test(B[i].id)) cut.push(B[i]); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
+    while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = neu && !scratch ? -1 : B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); if (!/^[st]-/.test(B[i].id)) cut.push(B[i]); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
     for (const c of cut.sort((a, b) => b.drop - a.drop)) if (sum() + c.min <= H * 1.08 && !(c.part === 'b' && cut.some(x => x.part === 'a' && x.topic === c.topic && !B.includes(x)))) B.splice(B.length - 1, 0, c); // dropping a long block may leave room for a short one that went before it, but never for the second half of a lesson without its first
     const g = B.findIndex(b => b.id === 'g-konu' && !b.done); if (g >= 0) { const n = stock(units.filter(u => B.some(b => b.topic === u[1] && b.part === u[0]))); if (n < 4) B.splice(g, 1); else B[g].n = Math.min(B[g].n, n); } // the lesson its questions belong to may have gone
   };
   // lessons: whole parts, frozen for the day; a topic passed by the short test frees its time for the next one
-  const since = F?.at ?? t0, odd = H < 90 && zdays % 3 === 2, skipped = id => st.topics[id]?.skip && st.topics[id].first >= since;
-  const units = F ? F.units : odd ? [] : parts(st, zq, share(st, H, left) * (an ? .5 : 1), left <= 3), planned = new Set(units.map(u => u[0] + u[1])), extra = [];
+  const since = F?.at ?? t0, skipped = id => st.topics[id]?.skip && st.topics[id].first >= since;
+  const units = F ? F.units : parts(st, zq, share(st, H, left, neu ? !!tur.length : undefined) * (an ? .5 : 1), left <= 3), planned = new Set(units.map(u => u[0] + u[1])), extra = [];
   if (F && units.some(u => skipped(u[1]))) {
     let time = 5; for (const id of new Set(units.map(u => u[1]).filter(skipped))) time += units.reduce((m, u) => m + (u[1] === id ? u[2] : 0), 0) - 5;
     const later = zero ? teachOrder(C) : [...zq, ...all.filter(t => st.topics[t.id]?.first >= since)].sort((a, b) => (st.topics[a.id]?.first || 9e15) - (st.topics[b.id]?.first || 9e15));
@@ -164,13 +167,17 @@ function build(x) {
   const lesson = ([u, id, min, ks], drop = 0, more) => {
     const t = find(id), quick = skipped(id); if (!t || quick && u === 'b' && (planned.has('a' + id) || more)) return;
     const n = u === 'a' && ks ? ks.filter(k => +k) : [], some = n.length && n.length < t.st.length, end = +n.at(-1) === t.st.length;
-    add({ id: (u === 'a' ? 'k-' : 'p-') + id, title: (u === 'a' ? 'Öğren: ' : 'Pekiştir: ') + t.title, sub: quick ? 'Kısa testle geçtin.' : u === 'b' ? ks?.length === 1 ? 'Son adım: 12 soruluk test.' : 'Metin oku, sınav sorusu çöz, cümle kur. Sonunda 12 soruluk test.' : some ? `Bugün ${n[0] === n.at(-1) ? n[0] : n[0] + ' ile ' + n.at(-1)}. ${n.length > 1 ? 'duraklar arası' : 'durak'}${end ? ', kalan kısım' : '; kalanı sonraki güne'}.` : `Kısa metin ve ${t.st.length} durak. Anlatım, örnek ve etkinlik iç içe.`, min: quick ? 5 : min, go: 'topic', topic: id, part: u, ...(ks && { ks }), drop, ...(more && { extra: 1 }), ...((partDone(st, t, u) || u === 'a' && ks?.every(k => st.ders[id]?.[k])) && { done: true }) });
+    add({ id: (u === 'a' ? 'k-' : 'p-') + id, title: (u === 'a' ? 'Öğren: ' : 'Pekiştir: ') + t.title, sub: quick ? 'Kısa testle geçtin.' : u === 'b' ? ks?.length === 1 ? 'Son adım: 12 soruluk test.' : 'Metin oku, sınav sorusu çöz. Sonunda 12 soruluk test.' : some ? `Bugün ${n[0] === n.at(-1) ? n[0] : n[0] + ' ile ' + n.at(-1)}. ${n.length > 1 ? 'duraklar arası' : 'durak'}${end ? ', kalan kısım' : '; kalanı sonraki güne'}.` : `Kısa metin ve ${t.st.length} durak. Anlatım, örnek ve etkinlik iç içe.`, min: quick ? 5 : min, go: 'topic', topic: id, part: u, ...(ks && { ks }), drop, ...(more && { extra: 1 }), ...((partDone(st, t, u) || u === 'a' && ks?.every(k => st.ders[id]?.[k])) && { done: true }) });
   };
+  // mixed questions, timed, with a twin for each open mistake; from scratch only the types already taught
+  const known = SECTIONS.map(s => s.id).filter(s => !zero || !tip(s)), cold = F ? F.cold || [] : !neu || zero && (known.length < 3 || zdays < 3) ? [] : coldSet(C.items, st, now, { n: Math.min(known.length * 2, Math.ceil((H >= 180 ? 10 : H >= 110 ? 7 : H >= 80 ? 5 : 4) * (an ? .5 : 1))), max: H >= 180 ? 6 : H >= 110 ? 4 : 2, secs: known, seed: hash(today + (round || '')), only: fair(st, all), easy: zero && zdays < 7 });
   // exam questions on grammar, only from topics that are studied by the end of today's lessons
-  const stock = l => { const soon = l.filter(u => u[0] === 'a' && PART.a(find(u[1])).every(([k]) => u[3].includes(String(k)) || st.ders[u[1]]?.[k])).map(u => u[1]), ask = fair(st, all, soon); return C.items.filter(i => i.set === 'bank' && i.sec === 'gramer' && !st.items[i.id] && ask(i)).length; }, pool = stock(units);
+  const stock = l => { const soon = l.filter(u => u[0] === 'a' && PART.a(find(u[1])).every(([k]) => u[3].includes(String(k)) || st.ders[u[1]]?.[k])).map(u => u[1]), ask = fair(st, all, soon); return C.items.filter(i => i.set === 'bank' && i.sec === 'gramer' && !st.items[i.id] && !cold.some(x => x[0] === i.id) && ask(i)).length; }, pool = stock(units);
   const grammar = drop => { const n = Math.min(pool, Math.max(4, Math.round(15 * k * 60 / 95))); if (F ? F.ids.includes('g-konu') : n >= 4 && (!tip('gramer') || tactics.includes('gramer'))) add({ id: 'g-konu', title: 'Dil bilgisi: sınav soruları', sub: 'Yalnız çalıştığın konulardan, açıklamalı.', min: Math.max(5, H / 48, 15 * k), go: 'drill', sec: 'gramer', fair: 1, n: Math.max(4, n), ...(zero && zdays < 4 && { easy: 1 }), drop }); };
   let tactics = [];
+  if (cold.length) { const tw = cold.filter(x => x[1]).length, n = cold.length - tw; add({ id: 'soguk', title: 'Soğuk set', sub: `${n ? `${n} karışık soru${tw ? ` ve önceki ${tw} yanlışının ikizi` : ''}` : `Önceki ${tw} yanlışının ikizi`}. Süre geri sayar, açıklama hemen gelir.`, min: Math.max(5, cold.reduce((m, [id]) => m + SEC[C.byId[id].sec].sec + 40, 0) / 60), go: 'cold', items: cold, at: F?.at ?? now }); }
   if (scratch) return fromScratch();
+  if (neu) return ordinary();
   const main = P0?.main || (T.okuma.lost >= 3 && recent('okuma') > 1 ? 'okuma' : order[0]), second = P0?.second || (main === 'okuma' ? order.find(s => s !== main) : 'okuma'), third = P0?.third || order.find(s => s !== main && s !== second);
   const section = (s, i) => {
     const t = tip(s) || (done('t-' + s) && C.lessons.find(l => l.kind === 'tip' && l.sec === s)); if (t) add({ id: 't-' + s, title: SEC[s].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id });
@@ -187,13 +194,28 @@ function build(x) {
   if (F ? F.ids.includes('s-' + third) : done('s-' + third) || sum() + (last?.min || 0) + 25 * k <= H * 1.04) section(third, 2); if (last) B.push(last); fit();
   return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, v: 2, at: now, ...(zero && { path: 'sifir' }), main, second, third, units, fresh, kal, ids: B.map(b => b.id) } };
 
+  // after a level test: mixed questions, a lesson, a text, then one question type on its own
+  function ordinary() {
+    const ready = s => !METHOD[s] || !tur.some(t => t.id === METHOD[s]) || units.some(u => u[1] === METHOD[s]), foc = F ? F.second : [...order.filter(s => s !== 'okuma' && free(s) >= 4)].sort((a, b) => ready(b) - ready(a))[0];
+    const drill = (s, m, drop) => { const t = tip(s) || (done('t-' + s) && C.lessons.find(l => l.kind === 'tip' && l.sec === s)); if (t) add({ id: 't-' + s, title: SEC[s].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id, drop: s === 'okuma' ? 8.5 : 4.8 }); const n = Math.max(4, Math.round(m * k * 60 / (SEC[s].sec + 35))); add({ id: 's-' + s, title: SEC[s].name, sub: again(s, n, 's-' + s) || lose(s) + `. ${n} soru, açıklamalı.`, min: Math.max(H / 48, m * k), go: 'drill', sec: s, n, drop }); };
+    const pair = units[1] && units[1][1] === units[0][1], rest = units.slice(pair ? 2 : 1); if (units[0]) lesson(units[0]); if (pair) lesson(units[1]);
+    drill('okuma', 30, 9); rest.forEach((u, i) => lesson(u, 4 - i * .1)); extra.forEach(u => lesson(u, 0, 1)); if (foc) drill(foc, 20, 3.5);
+    if (newOk && kal || done('kal')) add({ ...patterns, drop: 4.5 });
+    const basic = F ? ['gramer', 'kelime'].find(s => F.ids.includes('t-' + s)) : ['gramer', 'kelime'].find(s => tip(s) && (s !== 'gramer' || pool >= 4)); if (basic) { tactics = [basic]; const t = C.lessons.find(l => l.kind === 'tip' && l.sec === basic); add({ id: 't-' + basic, title: SEC[basic].name + ' taktiği', sub: 'Sesli, adım adım çözüm yöntemi', min: t.min, go: 'lesson', les: t.id, drop: 2.2 }); }
+    if (topicsDue || done('konu')) add({ id: 'konu', title: 'Konu tekrarı', sub: topicsDue ? `${Math.min(3, topicsDue)} konudan kısa test, karışık sorular` : 'Tamamlandı', min: 10, go: 'topicReview', drop: 5 });
+    if (left <= 3 && (errors || done('hata'))) add({ id: 'hata', title: 'Yanlışlarım', sub: errors ? `${Math.min(25, errors)} soru geri döndü` : 'Tamamlandı', min: 15 * k, go: 'errors', drop: 3 }); // before the exam the old questions themselves come back once more
+    const last = round ? null : { id: 'k2', title: 'Akşam: kelime', sub: newOk ? `${Math.floor(fresh * .6)} yeni kelime. Akşam öğrenip sabah tekrar etmek daha kalıcı.` : 'Sadece bekleyen kartlar', min: 20 * k, go: 'cards', fresh: newOk ? Math.floor(fresh * .6) : 0 };
+    if (F ? F.ids.includes('g-konu') : sum() + (last?.min || 0) + 15 * k <= H * 1.06) grammar(2); if (last) add(last); fit();
+    return { title: 'Bugünün planı', note: '', blocks: B, freeze: { day: today, v: 3, at: now, ...(zero && { path: 'sifir' }), main: 'okuma', second: foc, units, fresh, kal, cold, ids: B.map(b => b.id) } };
+  }
   // a day for someone who starts from scratch: topics in teaching order, one question type at a time, method before questions
   function fromScratch() {
     const day = Math.max(5, H / 48), n = left > 10 ? left - 10 : Math.max(3, left - 3); // days until the first full exam
     // question types: as many a day as it takes to have met them all before the first full exam
-    const can = ztypes.filter(s => s !== 'gramer' || pool >= 4), want = H < 90 ? odd || !zq.length ? 1 : 0 : Math.min(H >= 240 ? 2 : 1, Math.ceil(ztypes.length / (H < 150 ? left - 2 : n)));
+    const ready = s => !neu || !METHOD[s] || !C.tur?.length || find(METHOD[s]) && studied(st, find(METHOD[s])) || units.some(u => u[0] === 'a' && u[1] === METHOD[s]); // the method comes before the type that needs it
+    const can = ztypes.filter(s => (s !== 'gramer' || pool >= 4) && (s !== 'okuma' || zdays >= 4) && ready(s)), want = H < 90 ? 1 : Math.min(H >= 240 ? 2 : 1, Math.ceil(ztypes.length / (H < 150 ? left - 2 : n)));
     const types = F ? F.types : P0?.types || can.slice(0, want); tactics = types;
-    const revs = F ? F.revs : TYPES.filter(s => s !== 'gramer' && (s !== 'okuma' || H < 120) && !tip(s) && free(s) >= 6 && (!round || recent(s) > 0)).map(s => [s, T[s].lost * recent(s)]).sort((a, b) => b[1] - a[1]).slice(0, H < 90 && !odd && zq.length ? 0 : 3).map(x => x[0]);
+    const revs = F ? F.revs : TYPES.filter(s => s !== 'gramer' && (s !== 'okuma' || H < 120) && !tip(s) && free(s) >= 6 && (!round || recent(s) > 0)).map(s => [s, T[s].lost * recent(s)]).sort((a, b) => b[1] - a[1]).slice(0, H < 90 && zq.length ? 0 : 3).map(x => x[0]);
     const drill = (s, min, isNew, drop) => { const c = Math.max(4, Math.round(min * k * 60 / (SEC[s].sec + 35))); add({ id: 's-' + s, title: SEC[s].name + ' soruları', sub: isNew ? `Sınavda ${SEC[s].n} soru. İlk ${c} soru kolaylardan, açıklamalı.` : `${c} yeni soru, açıklamalı.`, min: Math.max(day, min * k), go: 'drill', sec: s, n: c, ...(isNew && { easy: 1 }), drop }); };
     if (topicsDue || done('konu')) add({ id: 'konu', title: 'Konu tekrarı', sub: topicsDue ? `${Math.min(3, topicsDue)} konudan kısa test, karışık sorular` : 'Tamamlandı', min: 10, go: 'topicReview', drop: 9 });
     const pair = units[1] && units[1][1] === units[0][1], rest = units.slice(pair ? 2 : 1); if (units[0]) lesson(units[0]); if (pair) lesson(units[1], 8); // the two parts of one topic stay together
@@ -205,12 +227,12 @@ function build(x) {
     // reading is a quarter of the exam: once its method is known it comes back every day
     if (H >= 120 && !types.includes('okuma') && (F ? F.ids.includes('s-okuma') : !tip('okuma') && free('okuma') >= 4)) drill('okuma', 25, 0, 5.5);
     if (newOk && kal || done('kal')) add({ ...patterns, drop: zdays % 2 ? 3 : 4.5 });
-    if (errors || done('hata')) add({ id: 'hata', title: 'Yanlışlarım', sub: errors ? `${Math.min(25, errors)} soru geri döndü` : 'Tamamlandı', min: 15 * k, go: 'errors', drop: 6 });
-    const last = { id: 'k2', title: 'Akşam: kelime', sub: newOk ? `${Math.floor(fresh * .6)} yeni kelime. Akşam öğrenip sabah tekrar etmek daha kalıcı.` : 'Sadece bekleyen kartlar', min: 25 * k, go: 'cards', fresh: newOk ? Math.floor(fresh * .6) : 0 };
+    if ((!neu || left <= 3) && (errors || done('hata'))) add({ id: 'hata', title: 'Yanlışlarım', sub: errors ? `${Math.min(25, errors)} soru geri döndü` : 'Tamamlandı', min: 15 * k, go: 'errors', drop: 6 });
+    const last = { id: 'k2', title: 'Akşam: kelime', sub: newOk ? `${Math.floor(fresh * .6)} yeni kelime. Akşam öğrenip sabah tekrar etmek daha kalıcı.` : 'Sadece bekleyen kartlar', min: (neu ? 20 : 25) * k, go: 'cards', fresh: newOk ? Math.floor(fresh * .6) : 0 };
     for (const s of revs) if (F ? F.ids.includes('s-' + s) : sum() + 55 * k <= H * 1.04) drill(s, 25, 0, 2);
     if (!round) add(last); fit();
     const ok = all.filter(t => st.topics[t.id]?.best >= .8).length, used = B.filter(b => b.id.startsWith('s-')).map(b => b.sec);
     return { title: 'Bugünün planı', note: ok ? `${all.length} konunun ${ok} tanesinin testini geçtin.` : 'Önce ders, sonra soru. Zamanlarla başlıyorsun, her gün yeni ders ekleniyor. Bildiğin konuyu, sayfasındaki "Bunu biliyorum" ile geç.', blocks: B,
-      freeze: { day: today, v: 2, at: now, path: 'sifir', main: used[0], second: used[1], third: used[2], tops: [...new Set(units.map(u => u[1]))], units, types, revs, fresh, kal, ids: B.map(b => b.id) } };
+      freeze: { day: today, v: neu ? 3 : 2, at: now, ...(neu && { cold }), path: 'sifir', main: used[0], second: used[1], third: used[2], tops: [...new Set(units.map(u => u[1]))], units, types, revs, fresh, kal, ids: B.map(b => b.id) } };
   }
 }
