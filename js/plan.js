@@ -1,5 +1,5 @@
 // Turns the measured state into today's work. Pure: same input, same plan.
-import { SECTIONS, SEC, PRIOR, priorities, skillStatus, learned, studied, fair, coldSet, hash } from './engine.js';
+import { SECTIONS, SEC, PRIOR, priorities, skillStatus, learned, studied, fair, coldSet, hash, HALVES, WHOLE, isHalf } from './engine.js';
 export const phaseOf = left => left > 14 ? 'Temel dönem' : left > 7 ? 'Hız dönemi' : left > 3 ? 'Sınav provası' : left > 0 ? 'Son düzlük' : '';
 // days left -> full exam. Real booklets only for people who own them.
 const MOCKS = { real: [[17, 'mock', '2025-1'], [13, 'prova', 'prova1'], [10, 'mock', '2026-1'], [7, 'prova', 'prova2'], [4, 'mock', '2026-2']], none: [[14, 'prova', 'prova1'], [5, 'prova', 'prova2']],
@@ -17,7 +17,18 @@ export function mockToday({ st, C, left, today }) {
   const last = lastMockDay(st); return last && last !== today && daysBetween(last, today) < 2 ? null : m; // never two full exams back to back
 }
 const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
-const lastMockDay = st => Object.entries(st.days).filter(([, d]) => d.deneme?.done).map(([k]) => k).sort().at(-1);
+const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, 0)}-${String(d.getDate()).padStart(2, 0)}`; };
+const lastMockDay = st => [...Object.entries(st.days).filter(([, d]) => d.deneme?.done).map(([k]) => k), ...st.mocks.map(m => dayKey(m.ts))].sort().at(-1); // an exam taken outside the plan counts too
+
+// days too short for a full exam: half of one on a weekend day, once both method lessons are done, and the other half a weekend later, or three days later when the exam is near. From scratch only one, in the last weekend
+const SHORT = H => H >= 90 && H < 150, weekend = day => [0, 6].includes(new Date(day + 'T12:00').getDay()), dayBefore = (exam, l) => { const d = new Date(exam + 'T12:00'); d.setDate(d.getDate() - l); return dayKey(d); };
+export function halfToday({ st, C, left, today }) {
+  const next = HALVES.filter(id => !st.mocks.some(m => m.mock === id)), did = HALVES.length - next.length, zero = st.profile.path === 'sifir', last = lastMockDay(st), late = did && last && daysBetween(last, st.profile.examDate) <= 8;
+  if (!weekend(today) && !late || left < 3 || left > (did || zero ? 8 : 15) || did > (zero ? 0 : 1) || st.mocks.some(m => m.mock === WHOLE)) return null;
+  if (!did && !(C.tur || []).filter(t => !t.sec).every(t => studied(st, t))) return null;
+  if (zero && Object.values(st.plans).filter(q => q.day < today && q.tops).length < 4) return null;
+  return last && last !== today && daysBetween(last, today) < 3 ? null : next[0];
+}
 
 // ---------- lessons in the day ----------
 // a lesson is planned in two parts: first the stations, then reading, exam questions and the test; own sentences are a choice
@@ -62,7 +73,7 @@ export function needQueue(st, C) {
 export const TYPES = ['kelime', 'gramer', 'ceviri', 'diyalog', 'cumle', 'cloze', 'okuma', 'yakin', 'paragraf', 'bozan'];
 // minutes for lessons that are left before the last two days, full exams and the days after them taken into account
 export function lessonRoom(st, H, left) {
-  const M = H >= 150 ? mocksOf(st).filter(x => x[0] < left && x[0] > 2 && !st.mocks.some(y => y.mock === x[2])).map(x => x[0]) : []; let m = 0;
+  const M = H >= 150 ? mocksOf(st).filter(x => x[0] < left && x[0] > 2 && !st.mocks.some(y => y.mock === x[2])).map(x => x[0]) : SHORT(H) && !st.mocks.length ? [8, 7, 6, 5, 4, 3].filter(l => l < left && weekend(dayBefore(st.profile.examDate, l))).slice(0, 1) : []; let m = 0;
   for (let l = left; l > 2; l--) if (!M.includes(l)) m += share(st, H, l) * (M.includes(l + 1) ? .5 : 1); return m;
 }
 // lessons not finished yet, in teaching order; when they do not all fit, these stay: something from every family, conjunctions first because the exam asks them most
@@ -143,8 +154,17 @@ function build(x) {
     .sort((a, b) => begun(st, b) - begun(st, a) || soon(a) - soon(b) || (a.sec && b.sec && !zero ? T[b.sec].lost - T[a.sec].lost : 0)) : []; // methods still to be learned, then question types where most is lost; from scratch the methods wait for the second day and a type for its turn
   const all = C.topics, find = id => all.find(t => t.id === id) || C.tur?.find(t => t.id === id), gq = zero ? topicQueue(st, C, lessonRoom(st, H, left) - (tur.length || zdays ? (C.tur || []).filter(t => !st.topics[t.id] && (!t.sec || long(t.sec))) : []).reduce((m, t) => m + partMin(t, 'a', st) + partMin(t, 'b', st), 0)) : needQueue(st, C), zq = [...tur.slice(0, 1), ...gq, ...tur.slice(1)] /* one method a day, grammar next to it */, ztypes = (H < 150 ? [...TYPES.slice(0, 5), 'okuma', ...TYPES.slice(5).filter(s => s !== 'okuma')] : TYPES).filter(tip), /* on short days reading may not wait for the other types */ scratch = zero && (F ? !!F.tops : left > 2 && (zq.length || ztypes.length));
 
+  // half an exam on a weekend day; a day that already has its plan keeps it
+  const half = SHORT(H) && !round && !P && (D.deneme?.done ? st.mocks.findLast(q => !q.of)?.mock : halfToday({ st, C, left, today }));
+  if (half) {
+    add({ id: 'k1', title: 'Isınma: kelime', sub: 'Bekleyen kartlar', min: 10, go: 'cards', fresh: 0 });
+    add({ id: 'deneme', title: isHalf(half) ? 'Yarım deneme ' + half.slice(5) : 'Deneme', sub: '40 soru, 90 dakika, sınavın her bölümünden. Tek oturumda çöz.', min: 90, go: 'prova', set: half });
+    if (H >= 110) add({ id: 'k2', title: 'Akşam: kelime', sub: 'Yeni kelimeler ve bekleyenler', min: 20 * k, go: 'cards', fresh: newOk ? Math.round(fresh * .6) : 0 });
+    return { title: 'Yarım deneme günü', note: !isHalf(half) || !HALVES.every(id => id === half || st.mocks.some(q => q.mock === id)) ? 'Analiz yarın. Bugün sonucu gör, üzerinde durma.' : 'İki yarım bir tam deneme eder. Toplam sonucunu bugün, analizini yarın göreceksin.', blocks: B };
+  }
+
   // 4. ordinary day: hardest thinking first, words at both ends of the day
-  const lm = lastMockDay(st), an = done('analiz') ? st.mocks.at(-1) : lm && daysBetween(lm, today) >= (round ? 0 : 1) && !Object.entries(st.days).some(([d, v]) => d >= lm && did(v, 'analiz')) && st.mocks.at(-1);
+  const lm = lastMockDay(st), lastOwn = st.mocks.findLast(q => !q.of), an = done('analiz') ? lastOwn : lm && daysBetween(lm, today) >= (round ? 0 : 1) && !Object.entries(st.days).some(([d, v]) => d >= lm && did(v, 'analiz')) && lastOwn, brief = an && isHalf(an.mock);
   if (round) add({ id: 'k1', title: 'Kelime', sub: newOk ? `${due ? `Bekleyen ${due} kart ve ` : ''}${fresh} yeni kelime` : 'Sadece bekleyen kartlar', min: 20 * k, go: 'cards', fresh: newOk ? fresh : 0 });
   else if (scratch) add({ id: 'k1', title: 'Sabah: kelime', sub: `${due ? `Bekleyen ${due} kart ve ` : ''}${Math.ceil(fresh * .4)} yeni kelime, kolaydan zora. Anlamını bildiğin kelime listeden düşer.`, min: (neu ? zdays ? 30 : 25 : zdays ? 35 : 25) * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
   else add({ id: 'k1', title: 'Sabah: kelime', sub: newOk ? `Bekleyen ${due} kart ve ${Math.ceil(fresh * .4)} yeni kelime` : `Bekleyen ${due} kart. Artık yeni kelime yok.`, min: (neu ? 25 : 35) * k, go: 'cards', fresh: newOk ? Math.ceil(fresh * .4) : 0 });
@@ -155,7 +175,7 @@ function build(x) {
     else if (left > 5 && (!an || done('ornek')) && (!said('ornek') || done('ornek'))) add({ id: 'ornek', title: 'ÖSYM\'nin örnek ekranını dene', sub: 'Gerçek sınav yazılımı. Kimlik numaranla sen gireceksin; soruları değil düğmeleri öğren.', min: 15, go: 'link', url: 'https://esinav.osym.gov.tr/aday/giris', ...(H < 90 && { drop: 1 }) });
   };
   if (!scratch || zdays >= 4 || left <= 11) small();
-  if (an) add({ id: 'analiz', title: 'Deneme analizi', sub: 'Yanlışları ve emin olmadan yaptıklarını kitapçıktan yeniden çöz, sonra nota bak.', min: 60 * k, go: 'go', hash: '#deneme-' + an.mock });
+  if (an) add({ id: 'analiz', title: 'Deneme analizi', sub: brief ? 'Yanlışlarını ve emin olmadan yaptıklarını açıklamalarıyla incele.' : 'Yanlışları ve emin olmadan yaptıklarını kitapçıktan yeniden çöz, sonra nota bak.', min: brief ? 40 * k : 60 * k, go: 'go', hash: '#deneme-' + an.mock });
   if (!neu && !scratch && verifyLeft && left > 9 && !an) add({ id: 'dog', title: 'Kesinleştirme turu', sub: `Henüz kanıtlanmamış beceriler için ${Math.min(24, verifyLeft)} yeni soru`, min: 25 * k, go: 'verify', drop: 2.5 });
   const free = s => C.items.filter(i => i.set === 'bank' && i.sec === s && !st.items[i.id]).length, again = (s, n, id) => free(s) || done(id) ? '' : `Yeni soru kalmadı. Çözdüklerinden ${n} tanesi yeniden, açıklamalı.`;
   // reading is a quarter of the exam: it is in every ordinary day, long or short
@@ -167,11 +187,11 @@ function build(x) {
     const cut = []; if (F) return B.splice(0, B.length, ...B.filter(b => b.done || b.extra || F.ids.includes(b.id)));
     while (sum() > H * 1.08) { const i = B.reduce((m, b, i) => b.drop && !b.done && (m < 0 || b.drop < B[m].drop) ? i : m, -1); if (i < 0) break; const t = neu && !scratch ? -1 : B.findIndex(b => B[i].id.startsWith('s-') && b.id === 't-' + B[i].id.slice(2) && !b.done); if (!/^[st]-/.test(B[i].id)) cut.push(B[i]); B.splice(i, 1); if (t >= 0) B.splice(t, 1); }
     for (const c of cut.sort((a, b) => b.drop - a.drop)) if (sum() + c.min <= H * 1.08 && !(c.part === 'b' && cut.some(x => x.part === 'a' && x.topic === c.topic && !B.includes(x)))) B.splice(B.length - 1, 0, c); // dropping a long block may leave room for a short one that went before it, but never for the second half of a lesson without its first
-    const g = B.findIndex(b => b.id === 'g-konu' && !b.done); if (g >= 0) { const n = stock(units.filter(u => B.some(b => b.topic === u[1] && b.part === u[0]))); if (n < 4) B.splice(g, 1); else B[g].n = Math.min(B[g].n, n); } // the lesson its questions belong to may have gone
+    const g = B.findIndex(b => b.id === 'g-konu' && !b.done); if (g >= 0) { const l = units.filter(u => B.some(b => b.topic === u[1] && b.part === u[0])); if (stock(l) < 4) B.splice(g, 1); else B[g].n = Math.min(B[g].n, stock(l, 1)); } // the lesson its questions belong to may have gone
   };
   // lessons: whole parts, frozen for the day; a topic passed by the short test frees its time for the next one
   const since = F?.at ?? t0, skipped = id => st.topics[id]?.skip && st.topics[id].first >= since;
-  const units = F ? F.units : parts(st, zq, share(st, H, left, neu ? !!tur.length : undefined) * (an ? .5 : 1), left <= 3), planned = new Set(units.map(u => u[0] + u[1])), extra = [];
+  const units = F ? F.units : parts(st, zq, share(st, H, left, neu ? !!tur.length : undefined) * (brief ? .7 : an ? .5 : 1), left <= 3), planned = new Set(units.map(u => u[0] + u[1])), extra = [];
   if (F && units.some(u => skipped(u[1]))) {
     let time = 5; for (const id of new Set(units.map(u => u[1]).filter(skipped))) time += units.reduce((m, u) => m + (u[1] === id ? u[2] : 0), 0) - 5;
     const later = zero ? teachOrder(C) : [...zq, ...all.filter(t => st.topics[t.id]?.first >= since)].sort((a, b) => (st.topics[a.id]?.first || 9e15) - (st.topics[b.id]?.first || 9e15));
@@ -185,8 +205,9 @@ function build(x) {
   // mixed questions, timed, with a twin for each open mistake; from scratch only the types already taught
   const known = SECTIONS.map(s => s.id).filter(s => !zero || !tip(s)), cold = F ? F.cold || [] : !neu || zero && (known.length < 3 || zdays < 3) ? [] : coldSet(C.items, st, now, { n: Math.min(known.length * 2, Math.ceil((H >= 180 ? 10 : H >= 110 ? 7 : H >= 80 ? 5 : 4) * (an ? .5 : 1))), max: H >= 180 ? 6 : H >= 110 ? 4 : 2, secs: known, seed: hash(today + (round || '')), only: fair(st, all), easy: zero && zdays < 7 });
   // exam questions on grammar, only from topics that are studied by the end of today's lessons
-  const stock = l => { const soon = l.filter(u => u[0] === 'a' && PART.a(find(u[1])).every(([k]) => u[3].includes(String(k)) || st.ders[u[1]]?.[k])).map(u => u[1]), ask = fair(st, all, soon); return C.items.filter(i => i.set === 'bank' && i.sec === 'gramer' && !st.items[i.id] && !cold.some(x => x[0] === i.id) && ask(i)).length; }, pool = stock(units);
-  const grammar = drop => { const n = Math.min(pool, Math.max(4, Math.round(15 * k * 60 / 95))); if (F ? F.ids.includes('g-konu') : n >= 4 && (!tip('gramer') || tactics.includes('gramer'))) add({ id: 'g-konu', title: 'Dil bilgisi: sınav soruları', sub: 'Yalnız çalıştığın konulardan, açıklamalı.', min: Math.max(5, H / 48, 15 * k), go: 'drill', sec: 'gramer', fair: 1, n: Math.max(4, n), ...(zero && zdays < 4 && { easy: 1 }), drop }); };
+  // the three long questions of a lesson never decide whether the block comes, or they would push lessons out; they only fill it
+  const stock = (l, long) => { const soon = l.filter(u => u[0] === 'a' && PART.a(find(u[1])).every(([k]) => u[3].includes(String(k)) || st.ders[u[1]]?.[k])).map(u => u[1]), ask = fair(st, all, soon); return C.items.filter(i => i.set === 'bank' && i.sec === 'gramer' && (long || !i.les) && !st.items[i.id] && !cold.some(x => x[0] === i.id) && ask(i)).length; }, pool = stock(units), full = stock(units, 1);
+  const grammar = drop => { const n = pool < 4 ? pool : Math.min(full, Math.max(4, Math.round(15 * k * 60 / 95))); if (F ? F.ids.includes('g-konu') : n >= 4 && (!tip('gramer') || tactics.includes('gramer'))) add({ id: 'g-konu', title: 'Dil bilgisi: sınav soruları', sub: 'Yalnız çalıştığın konulardan, açıklamalı.', min: Math.max(5, H / 48, 15 * k), go: 'drill', sec: 'gramer', fair: 1, n: Math.max(4, n), ...(zero && zdays < 4 && { easy: 1 }), drop }); };
   let tactics = [];
   if (cold.length) { const tw = cold.filter(x => x[1]).length, n = cold.length - tw; add({ id: 'soguk', title: 'Soğuk set', sub: `${n ? `${n} karışık soru${tw ? ` ve önceki ${tw} yanlışının ikizi` : ''}` : `Önceki ${tw} yanlışının ikizi`}. Süre geri sayar, açıklama hemen gelir.`, min: Math.max(5, cold.reduce((m, [id]) => m + SEC[C.byId[id].sec].sec + 40, 0) / 60), go: 'cold', items: cold, at: F?.at ?? now }); }
   // the text of the day takes the time of the reading drill, and its questions the time of the other drill; it waits until reading and the four questions have been taught

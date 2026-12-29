@@ -1,6 +1,6 @@
 // The day as one big answer bubble, the days until the exam in a row, and one real success to end the day with.
 // Everything is read from records that exist anyway, so days before this screen count too. A mistake never takes anything away.
-import { startOfDay, learned } from './engine.js';
+import { startOfDay, learned, isHalf } from './engine.js';
 import { esc, fmt, trDate, dayKey } from './ui.js';
 
 const start = day => +new Date(day + 'T00:00');
@@ -34,8 +34,8 @@ export function road(st, C, today) {
 // the rarest success first: an old mistake that is closed says more than the number of questions
 export function moment(st, C, today) {
   const a = start(today), b = start(step(today)), on = t => t >= a && t < b, T = C.every.map(t => [t, st.topics[t.id]]).filter(x => x[1]);
-  const m = st.mocks.findLast(m => on(m.ts)), before = st.mocks.filter(x => x.ts < (m?.ts || 0)).map(x => x.right), up = m && before.length ? m.right - Math.max(...before) : 0;
-  if (m) return `Tam denemeyi bitirdin: <strong>80 soruda ${m.right} doğru.</strong>${up > 0 ? ` Önceki en iyi sonucundan ${up} fazla.` : ''}`;
+  const m = st.mocks.findLast(m => on(m.ts)), half = m && isHalf(m.mock), before = st.mocks.filter(x => x.ts < (m?.ts || 0) && isHalf(x.mock) === half).map(x => x.right), up = m && before.length ? m.right - Math.max(...before) : 0;
+  if (m) return `${half ? 'Yarım denemeyi bitirdin' : m.of ? 'İki yarım denemeyi tamamladın, birlikte' : 'Tam denemeyi bitirdin'}: <strong>${half ? 40 : 80} soruda ${m.right} doğru.</strong>${up > 0 ? ` Önceki en iyi sonucundan ${up} fazla.` : ''}`;
   const test = C.diag.flat().map(q => st.items[q.id]?.first); if (test.every(Boolean) && on(Math.max(...test))) return 'Seviye testini bitirdin. Bundan sonra plan senin eksiklerine göre kurulacak.';
   const sets = st.sets.list.filter(s => on(s.ts)), whole = sets.find(s => s.full); if (whole) return `<strong>${esc(whole.t || 'Tam set')}:</strong> ${whole.n} sorunun hepsinde emindin, hepsi de doğruydu.`;
   const closed = st.closed.filter(c => on(c.ts) && st.items[c.id].bad < a).sort((x, y) => (x.by === x.id) - (y.by === y.id) || st.items[x.id].bad - st.items[y.id].bad), c = closed[0];

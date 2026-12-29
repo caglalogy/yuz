@@ -94,7 +94,7 @@ export function applyEvent(st, e) {
     case 'vocab': st.vocab = { ...d, ts: e.ts }; break;
     case 'card': st.cards[d.w] = gradeCard(st.cards[d.w], d.g, e.ts, st.profile.examDate); break;
     case 'mock':
-      st.mocks.push({ ...d, ts: e.ts });
+      st.mocks.push({ ...d, ts: e.ts }); if (isHalf(d.mock)) join(st, e.ts);
       for (const [sec, r] of Object.entries(d.by || {})) { // a full exam already has the real mix of skills; answers marked unsure never count as solid
         const s = st.sections[sec] ||= { ev: [] };
         for (let i = 0; i < r.n; i++) s.ev.push({ ts: e.ts, w: WEIGHT.mock, ok: i < r.right, c: i < r.right - r.unsureRight ? SURE : UNSURE, m: 1 });
@@ -153,6 +153,16 @@ export function mockResult(mock, key) {
     else if (a === key[i]) { r.right++; right++; if (mock.marks?.includes(i + 1)) r.unsureRight++; }
   }
   return { right, score: right * 1.25, by, solid: right - Object.values(by).reduce((a, r) => a + r.unsureRight, 0) };
+}
+
+// ---------- half exams, for days too short for a whole one ----------
+// the first of our own exams in two halves of forty: every section in both, reading and cloze by whole texts. Together they are the full exam
+const FIRST = new Set([1, 3, 5, 7, 10, 11, 14, 17, 18, 19, 20, 21, 27, 29, 31, 33, 35, 37, 39, 41, 43, 44, 45, 46, 51, 52, 53, 54, 59, 60, 61, 62, 63, 66, 68, 70, 72, 74, 76, 79]);
+export const HALVES = ['yarim1', 'yarim2'], WHOLE = 'prova1', isHalf = id => HALVES.includes(id);
+export const examItems = (items, id) => items.filter(i => isHalf(id) ? i.set === WHOLE && FIRST.has(i.n) === (id === 'yarim1') : i.set === id).sort((a, b) => a.n - b.n);
+function join(st, ts) { // both halves done: one more line, with the result of the whole
+  const [a, b] = HALVES.map(id => st.mocks.findLast(m => m.mock === id)); if (!a || !b || st.mocks.some(m => m.mock === WHOLE)) return;
+  const sum = k => (a[k] || 0) + (b[k] || 0); st.mocks.push({ mock: WHOLE, of: 2, right: sum('right'), blank: sum('blank'), rw: sum('rw'), wr: sum('wr'), ms: sum('ms'), order: { ...a.order, ...b.order }, marks: [...a.marks || [], ...b.marks || []].sort((x, y) => x - y), ts });
 }
 
 // ---------- vocabulary check with invented words ----------
@@ -216,7 +226,9 @@ export const dueErrors = (st, now) => Object.entries(st.items).filter(([, i]) =>
 export function priorities(st, now) {
   return SECTIONS.map(s => { const e = sectionEstimate(st, s.id, now); return { id: s.id, lost: s.n * (1 - e.t), t: e.t, n: e.n }; }).sort((a, b) => b.lost - a.lost);
 }
-export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false, easy = false, only }) {
+// the exam-length questions of a lesson come first in the days right after it
+export const lately = (st, now) => i => { const t = i.les && st.topics[i.les]; return !t ? 0 : now - (t.first ?? 0) < 3 * DAY ? 1 : .3; };
+export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false, easy = false, only, lift = () => 0 }) {
   const pool = bank.filter(i => (!only || only(i)) && (!sec || i.sec === sec) && (!skill || [].concat(skill).includes(i.skill)) && (allowSeen || !st.items[i.id]));
   const weak = i => { const s = st.skills[i.skill]; return (s ? 1 - s.p : .7) + (easy ? (3 - (i.lvl || 3)) * .25 : 0); };
   if (sec && !skill && pool.some(i => i.pass)) { // questions on one passage are always taken together
@@ -224,7 +236,7 @@ export function pickItems(bank, st, { sec, skill, n, seed = 1, allowSeen = false
     const out = []; for (const a of [...g.values()].map(a => ({ a, k: a.reduce((x, i) => x + weak(i), 0) / a.length + rnd(hash(a[0].pass) + seed) * .5 })).sort((x, y) => y.k - x.k).map(x => x.a)) { if (out.length && out.length + a.length > n + 1) break; out.push(...a); }
     return out;
   }
-  return pool.map(i => ({ i, k: weak(i) + rnd(hash(i.id) + seed) * .5 })).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.i);
+  return pool.map(i => ({ i, k: weak(i) + lift(i) + rnd(hash(i.id) + seed) * .5 })).sort((a, b) => b.k - a.k).slice(0, n).map(x => x.i);
 }
 // ---------- the cold set: mixed, timed questions the day after, with a twin for each open mistake ----------
 const single = (pool, st, seed, { easy = false, fresh } = {}) => { // one question: weak and unsettled skills first, on a text that was not read before

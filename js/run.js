@@ -110,8 +110,8 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
 }
 
 // ---------- full exam: free navigation, flags and a review window, like the real e-YDS screen ----------
-export function exam({ id, items, passages, done }) {
-  const K = 'yuz.exam.' + id, LIM = 180 * 60e3, d = prefs.get(K) || { i: 0, a: {}, m: [], t: {}, f: {}, used: 0 }; let last = Date.now(), iv, list = false, out = false;
+export function exam({ id, items, passages, done, minutes = 180 }) {
+  const K = 'yuz.exam.' + id, LIM = minutes * 60e3, d = prefs.get(K) || { i: 0, a: {}, m: [], t: {}, f: {}, used: 0 }; let last = Date.now(), iv, list = false, out = false;
   const tick = () => { const n = Date.now(), x = Math.min(n - last, 5000); last = n; d.used += x; const q = items[d.i]; if (q && !list) d.t[q.id] = (d.t[q.id] || 0) + x; };
   const save = () => { tick(); prefs.set(K, d); };
   open({ onClose: () => { save(); done(out ? d : null); } }); cleanup = () => clearInterval(iv);
@@ -130,7 +130,7 @@ export function exam({ id, items, passages, done }) {
     $('#f').innerHTML = `<button class="alt" id="bk">Soruya dön</button><button class="go" id="fi">Sınavı tamamla</button>`; $('#bk').onclick = draw;
     $('#fi').onclick = () => { const b = $('#fi'); if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = bl ? `${bl} boş var, yine de bitir` : 'Eminim, bitir'; return; } out = true; close(); }; top();
   };
-  iv = setInterval(() => { tick(); const c = CHECK.find(x => x[1] * 6e4 > d.used), e = $('#clock'); e.textContent = mmss((LIM - d.used) / 1000); e.title = c ? `${c[1]}. dakikada ${c[0]}. soru` : ''; if (d.used >= LIM && !out) { out = true; toast('Süre doldu.'); close(); } }, 1000);
+  iv = setInterval(() => { tick(); const c = minutes === 180 && CHECK.find(x => x[1] * 6e4 > d.used), e = $('#clock'); e.textContent = mmss((LIM - d.used) / 1000); e.title = c ? `${c[1]}. dakikada ${c[0]}. soru` : ''; if (d.used >= LIM && !out) { out = true; toast('Süre doldu.'); close(); } }, 1000);
   onKey = e => { if (list) return; const k = L.indexOf(e.key.toUpperCase()); if (k >= 0) $('#o' + k)?.click(); else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); $('#nx').click(); } else if (e.key === 'ArrowLeft') $('#pv').click(); };
   draw();
 }

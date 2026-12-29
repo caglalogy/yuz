@@ -30,9 +30,9 @@ export function pickTest(t, s) { // full test until it is passed; later only a f
   const P = pool(t); if (!s || s.score < E.PASS) return P.slice(0, t.test.length);
   const m = new Set(s.miss), miss = P.filter(([k]) => m.has(k)), rest = E.shuffle(P.filter(([k]) => !m.has(k)), E.hash(t.id) + s.tries * 97); return [...miss, ...rest].slice(0, 6);
 }
-export function test({ topics, st, record, done, quick, all = [] }) { // all: every lesson, to count the seals
+export function test({ topics, st, record, done, quick, all = [], more }) { // all: every lesson, to count the seals; more: exam-length questions are waiting
   const Q = topics.flatMap(t => (quick ? E.pickQuick(t) : pickTest(t, st.topics[t.id])).map(([k, q]) => ({ t, k, q }))), list = topics.length > 1 ? E.shuffle(Q, E.hash(topics[0].id) + Q.length) : Q, res = [], t0 = Date.now(); let i = 0, shown = false, over = false;
-  let won = true; run.open({ onClose: () => done(over, won) });
+  let won = true, on = false; run.open({ onClose: () => done(over, won, on) });
   const draw = () => {
     if (i >= list.length) return finish(); shown = false; run.setP(i / list.length); $('#clock').textContent = `${i + 1}/${list.length}`; const { t, q } = list[i];
     $('#w').innerHTML = `${topics.length > 1 ? `<p class="small soft">${esc(t.title)}</p>` : ''}<div id="qq"></div>`; $('#f').innerHTML = `<button class="alt" id="nx">Bilmiyorum</button>`; $('#nx').onclick = () => { if (shown) { i++; draw(); } else skip(); };
@@ -45,7 +45,7 @@ export function test({ topics, st, record, done, quick, all = [] }) { // all: ev
       if (won && was !== 'f') { if (E.gradeTopic(st.topics[t.id], d, Date.now()).days.length >= 2) news.push([t, 'f']); else if (!was) news.push([t, 'h']); }
       if (!quick || won) record(d); return { t, g, n: r.length, ok: g / r.length >= E.PASS }; }), miss = res.filter(r => !r.ok);
     $('#w').innerHTML = `${stamp(news, full + news.filter(x => x[1] === 'f').length, all.length)}<div class="score" style="margin-top:1rem"><b>${right}/${res.length}</b><p><strong>${quick ? won ? 'Konuyu geçtin.' : 'Bu konuda eksiğin var.' : by.every(x => x.ok) ? 'Test tuttu.' : by.some(x => x.ok) ? 'Bir kısmı tuttu.' : 'Henüz tutmadı.'}</strong><br>${quick ? won ? 'İki gün sonra kısa bir testle bir kez daha soracağım; o da tutunca mührün dolar.' : 'Dersi baştan al; sonunda 12 soruluk test var.' : topics.length > 1 ? by.map(x => `${esc(x.t.title)}: ${x.g}/${x.n}`).join('<br>') : by[0].ok ? news.length ? 'Yine de ara ara kısa bir testle geri gelecek.' : sealOf(st, topics[0]) === 'f' ? 'Birkaç gün sonra kısa bir testle geri gelecek.' : 'Birkaç gün sonra kısa bir testle geri gelecek; o da tutunca mührün dolar.' : 'Kaçırdığın durakları ders sayfasında işaretledim. Yarın yeniden sorulacak.'}</p></div>${miss.length ? `<section><h2>Kaçanlar</h2><div class="miss">${miss.map(({ t, k, q }) => `<div><p lang="en">${solved(q)}</p><p class="soft">${md(q.why)}</p>${quick ? '' : place(t, k)}</div>`).join('')}</div></section>` : ''}`;
-    $('#f').innerHTML = `<button class="go" id="nx">${quick && !won ? 'Derse geç' : 'Bitir'}</button>`; $('#nx').onclick = run.close; shown = true; run.top();
+    const go = more && won; $('#f').innerHTML = `${go ? '<p class="ask">Şimdi aynı konuyu gerçek sınav cümlesi boyunda, süreyle dene.</p>' : ''}<button class="${go ? 'alt' : 'go'}" id="nx">${quick && !won ? 'Derse geç' : 'Bitir'}</button>${go ? '<button class="go" id="bo">3 soruyu çöz</button>' : ''}`; $('#nx').onclick = run.close; if (go) $('#bo').onclick = () => { on = true; run.close(); }; shown = true; run.top();
   };
   run.wire({ keys: e => { if (shown && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('#nx')?.click(); } else if (!shown) press($('#w'), e.key); } }); draw();
 }
