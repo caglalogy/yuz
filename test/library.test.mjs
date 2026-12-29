@@ -94,3 +94,8 @@ test('every word of every text opens', () => {
     const odd = [...miss.keys()].filter(w => w.length > 1); assert.ok(odd.length < 260, 'only names stay without a meaning: ' + odd.length);
   });
 });
+test('every scene of the voice lessons is recorded, and the recording belongs to its text', async () => {
+  const { createHash } = await import('node:crypto'), voice = fs.readFileSync(new URL('../tools/ses.py', import.meta.url), 'utf8').match(/^VOICE = '(\w+)'/m)[1], name = t => createHash('sha256').update(voice + t).digest('hex').slice(0, 12), used = new Set();
+  for (const l of LES) for (const s of l.scenes) for (const [k, t] of [['a', s.say], ['b', s.after]]) if (t) { assert.equal(s[k], name(t), l.id + ': run tools/ses.py names and record'); used.add(s[k] + '.m4a'); const f = new URL(`../ses/${s[k]}.m4a`, import.meta.url); assert.ok(fs.existsSync(f), `${l.id}: ${s[k]} is not recorded`); const size = fs.statSync(f).size; assert.ok(size > t.length * 150 && size < t.length * 1400, `${l.id}: ${s[k]} has ${size} bytes for ${t.length} characters`); }
+  for (const f of fs.readdirSync(new URL('../ses/', import.meta.url))) assert.ok(used.has(f), f + ' is not used');
+});
