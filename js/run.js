@@ -34,8 +34,8 @@ function insert(q, o, P) { // show the chosen option inside the gap
 const WHY = [['kelime', 'Kelimeyi bilmiyordum'], ['kural', 'Kuralı bilmiyordum'], ['mantik', 'Bağlantıyı kaçırdım'], ['iki', 'İki şıkta kaldım'], ['dikkat', 'Dikkatsizlik']];
 export const WHYS = Object.fromEntries(WHY);
 // items: question objects; feedback: show the explanation after each; record(answer) stores the event
-// timed: a countdown from the exam pace of each type, or 'all' for one clock over the whole set; twin: which earlier mistake a question answers for; report: a page with results at the end
-export function questions({ items, passages, feedback, ctx, seed, record, why, hint, often, tap, done, review, timed, twin = {}, report, total = items.length, offset = 0 }) {
+// timed: a countdown from the exam pace of each type, or 'all' for one clock over the whole set; twin: which earlier mistake a question answers for; result: the page at the end, as a function of the answers
+export function questions({ items, passages, feedback, ctx, seed, record, why, hint, often, tap, done, review, timed, twin = {}, result, total = items.length, offset = 0 }) {
   let i = 0, t0, iv, sel = null, shown = false, proof, order; const res = [], purse = timed === 'all' && items.reduce((a, q) => a + E.SEC[q.sec].sec, 0);
   open({ onClose: () => done(res, false) }); cleanup = () => clearInterval(iv);
   const clock = () => { if (shown || !t0) return; const s = (Date.now() - t0) / 1000, c = $('#clock'); if (!timed) return void (c.textContent = mmss(s)); const left = purse ? purse - res.reduce((a, r) => a + r.ms, 0) / 1000 - s : E.SEC[items[i].sec].sec - s; c.textContent = left >= 0 ? mmss(left) : '+' + mmss(-left); c.classList.toggle('late', left < 0); };
@@ -97,9 +97,8 @@ export function questions({ items, passages, feedback, ctx, seed, record, why, h
   };
   const mark = (el, clue = []) => { const x = document.createElement('i'); let h = el.innerHTML; for (const c of clue) { x.innerHTML = rich(c); const k = x.innerHTML; /* same quote marks as the page */ if (h.includes(k)) h = h.replace(k, () => '<mark>' + k + '</mark>'); } el.innerHTML = h; };
   const finish = () => {
-    clearInterval(iv); closing = () => done(res, true); if (!report || !res.length) return close();
-    const ok = res.filter(r => r.ok).length, sum = f => res.reduce((a, r) => a + f(r), 0), sure = r => r.ok && E.effectiveConf(r.conf, r.ms, r.words) === E.SURE, open = res.filter(r => !sure(r)).length, tw = res.filter(r => twin[r.item]), fixed = tw.filter(sure).length; shown = true; setP(1); $('#clock').textContent = ''; $('#w').className = 'wrap';
-    $('#w').innerHTML = `<div class="score" style="margin-top:1rem"><b>${ok}/${res.length}</b><p><strong>${esc(report)}</strong><br>Süren ${mmss(sum(r => r.ms) / 1000)}, sınav hızı ${mmss(sum(r => E.SEC[r.sec].sec))}.</p></div>${tw.length ? `<p style="margin-top:1rem">Önceki ${tw.length} yanlışının ikizini çözdün, ${fixed ? `${fixed} tanesini düzelttin` : 'henüz düzelen yok'}.</p>` : ''}<div class="list" style="margin-top:1.4rem">${res.map(r => `<div class="row"><span class="o ${sure(r) ? 'y' : r.ok ? 'm' : ''}">${r.ok ? '✓' : '✕'}</span><span class="t">${esc(E.SEC[r.sec].name)}</span><span class="n">${mmss(r.ms / 1000)}</span><span class="s">${sure(r) ? 'Emin ve doğru' : !r.ok ? 'Yanlış' : r.conf === E.SURE ? 'Doğru, ama okumadan seçtin' : 'Doğru, ama emin değildin'}${!purse && r.ms / 1000 > E.SEC[r.sec].sec * 1.25 ? ` · hedef ${mmss(E.SEC[r.sec].sec)}` : ''}</span></div>`).join('')}</div>${open ? `<p class="note" style="margin-top:1.2rem">${open === 1 ? 'Kaçan ya da emin olmadığın bir soru var. Yerine' : `Kaçan ya da emin olmadığın ${open} soru var. Yerlerine`}, önümüzdeki günlerde aynı beceriyi soran başka sorular gelecek.</p>` : ''}`;
+    clearInterval(iv); closing = () => done(res, true); if (!result || !res.length) return close();
+    shown = true; setP(1); $('#clock').textContent = ''; $('#w').className = 'wrap'; $('#w').innerHTML = result(res, !!purse);
     $('#f').innerHTML = '<button class="go" id="nx">Bitir</button>'; $('#nx').onclick = close; top();
   };
   onKey = e => {

@@ -46,18 +46,24 @@ const WEIGHT = { diag: 1, verify: 1, cold: 1, /* mixed, timed and unseen, the da
 export const newState = () => ({ added: {},
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
   topics: {}, ders: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
-  gun: {}, act: {}, closed: [],
+  gun: {}, act: {}, closed: [], sets: { n: 0, list: [] }, run: null, soz: null,
   answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
 });
 
 // how much work of a day each record stands for, about one unit a question; only used to tell a day with study from an empty one
 const WORK = { ans: 1, card: 1, vocab: 20, mock: 80, ders: 10, topic: 12, lesson: 10 };
+// sets solved before the app kept a record of them: a run of answers without a break counts by the same rule as odul.js
+function runEnds(st) { const r = st.run; st.run = null; if (r && !st.sets.n && r.n >= 5 && !r.slip && r.sure * 2 >= r.n) st.sets.list.push({ ts: r.last, n: r.n, said: r.said, full: r.sure === r.n }); }
+function runGoes(st, d, ts, conf) {
+  if (st.sets.n || !/^(cold|drill|review)$/.test(d.ctx)) return runEnds(st); const k = d.ctx === 'drill' ? d.ctx + d.sec : d.ctx; if (st.run && (st.run.k !== k || ts - st.run.last > 9e5)) runEnds(st);
+  const r = st.run ||= { k, n: 0, sure: 0, said: 0, slip: 0 }; r.n++; r.last = ts; if (d.conf === SURE) { r.said++; if (!d.ok) r.slip++; else if (conf === SURE) r.sure++; }
+}
 export function applyEvent(st, e) {
   const d = e.data || {}; if (WORK[e.kind]) { const k = startOfDay(e.ts); st.act[k] = (st.act[k] || 0) + WORK[e.kind]; }
   switch (e.kind) {
     case 'profile': Object.assign(st.profile, d); break;
     case 'ans': {
-      const conf = effectiveConf(d.conf, d.ms, d.words);
+      const conf = effectiveConf(d.conf, d.ms, d.words); runGoes(st, d, e.ts, conf);
       const it = st.items[d.item] ||= { n: 0, right: 0, wrong: 0, first: e.ts };
       const firstTime = it.n === 0;
       it.n++; it[d.ok ? 'right' : 'wrong']++; it.ok = !!d.ok; it.conf = conf; it.last = e.ts; it.choice = d.choice; it.sec = d.sec; it.skill = d.skill; if (!d.ok) it.bad = e.ts;
@@ -105,7 +111,9 @@ export function applyEvent(st, e) {
     }
     case 'match': { const m = st.match[d.m] ||= { plays: 0 }; m.plays++; if (!d.miss?.length && (!m.best || d.ms < m.best)) m.best = d.ms; for (const w of d.miss || []) shaky(st, w, false); break; }
     case 'gun': { const g = st.gun[d.day] ||= {}; if (d.kod) g.kod ||= e.ts; break; } // every part of the day is done; kod: the learner has filled in the bubble
-    case 'block': { const k = st.days[d.day] ||= {}; k[d.id] = { done: d.done, min: d.min || 0 }; st.minutes += d.min || 0; break; }
+    case 'set': st.run = null; st.sets.n++; if (d.clean) st.sets.list.push({ ts: e.ts, n: d.n, said: d.said, full: !!d.full, t: d.t }); break; // a finished set of questions
+    case 'soz': st.soz = { t: d.t, from: d.from, n: d.n }; break; // the prize the learner promised to themselves
+    case 'block': { runEnds(st); const k = st.days[d.day] ||= {}; k[d.id] = { done: d.done, min: d.min || 0 }; st.minutes += d.min || 0; break; }
   }
   return st;
 }
