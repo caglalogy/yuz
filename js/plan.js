@@ -107,7 +107,10 @@ function build(x) {
   }
   const own = s => (C.tur || []).find(t => t.sec === s), pr = priorities(st, now), T = Object.fromEntries(pr.map(s => [s.id, s])), tip = id => C.lessons.find(l => l.kind === 'tip' && l.sec === id && !st.lessons[l.id] && !(own(id) && studied(st, own(id))));
   // some question types have a whole lesson; it takes the place of the short voice lesson, except on short days
-  const long = s => (zero ? H >= 180 : H >= 120) && left > 3 && !!own(s) && !st.topics[own(s).id] && (T[s].lost >= 1 || begun(st, own(s)));
+  // and only as many as the day has room for: each one takes the time of a grammar lesson. Where most is lost comes first
+  const whole = (C.tur || []).filter(t => t.sec), taken = whole.filter(t => st.topics[t.id] || begun(st, t)), most = H >= 300 ? 9 : H >= 240 ? 4 : H >= 180 && !zero ? 3 : 2;
+  const pick = new Set([...taken, ...whole.filter(t => !taken.includes(t) && T[t.sec].lost >= 1).sort((a, b) => !tip(a.sec) - !tip(b.sec) || T[b.sec].lost - T[a.sec].lost).slice(0, Math.max(0, most - taken.length))].map(t => t.sec));
+  const long = s => (zero ? H >= 180 : H >= 120) && left > 3 && pick.has(s) && !st.topics[own(s).id];
   const lose = id => `${SEC[id].n} sorudan yaklaşık ${Math.max(1, Math.round(T[id].lost))} tanesi risk altında`;
   const unseen = C.words.filter(w => !st.cards[w.w]), pat = unseen.filter(w => w.g).length, room = Math.max(0, Math.min(Math.round(45 * k), Math.ceil(unseen.length / Math.max(1, left - 5)))), newOk = left > 5;
   // phrasal verbs and word partners have a round of their own; they take their places from the same daily 45, never on top of it
@@ -217,7 +220,7 @@ function build(x) {
     const day = Math.max(5, H / 48), n = left > 10 ? left - 10 : Math.max(3, left - 3); // days until the first full exam
     // question types: as many a day as it takes to have met them all before the first full exam
     const first = t => !t || studied(st, t) || units.some(u => u[0] === 'a' && u[1] === t.id), ready = s => !neu || !C.tur?.length || first(find(METHOD[s])) && (!long(s) || first(own(s))); // the method and the type's own lesson come before its questions
-    const can = [...TYPES.filter(s => owed(s) && !ztypes.includes(s)), ...ztypes].filter(s => (s !== 'gramer' || pool >= 4) && (s !== 'okuma' || zdays >= 4) && ready(s)), want = H < 90 ? 1 : Math.min(H >= 240 ? 2 : 1, Math.ceil(ztypes.length / (H < 150 ? left - 2 : n)));
+    const can = [...TYPES.filter(s => owed(s) && !ztypes.includes(s)), ...ztypes].filter(s => (s !== 'gramer' || pool >= 4) && (s !== 'okuma' || zdays >= 4) && ready(s)), want = H < 90 ? 1 : Math.min(H >= 240 ? 2 : 1, Math.max(TYPES.some(owed) ? 1 : 0, Math.ceil(ztypes.length / (H < 150 ? left - 2 : n))));
     const types = F ? F.types : P0?.types || can.slice(0, want); tactics = types;
     const revs = F ? F.revs : TYPES.filter(s => s !== 'gramer' && !types.includes(s) && (s !== 'okuma' || H < 120) && !tip(s) && free(s) >= 6 && (!round || recent(s) > 0)).map(s => [s, T[s].lost * recent(s)]).sort((a, b) => b[1] - a[1]).slice(0, H < 90 && zq.length ? 0 : 3).map(x => x[0]);
     const drill = (s, min, isNew, drop) => { const c = Math.max(4, Math.round(min * k * 60 / (SEC[s].sec + 35))); add({ id: 's-' + s, title: SEC[s].name + ' soruları', sub: isNew ? `Sınavda ${SEC[s].n} soru. İlk ${c} soru kolaylardan, açıklamalı.` : `${c} yeni soru, açıklamalı.`, min: Math.max(day, min * k), go: 'drill', sec: s, n: c, ...(isNew && { easy: 1 }), drop }); };

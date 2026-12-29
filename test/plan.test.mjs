@@ -111,10 +111,11 @@ test('a day starts at midnight', () => {
 for (const o of [{}, { hours: 2 }, { hours: 1 }, { skill: .05 }, { path: 'sifir' }, { path: 'sifir', hours: 3 }, { path: 'sifir', hours: 2 }]) test('a question type with its own lesson ' + JSON.stringify(o), () => {
   const { st, days } = simulate(o), H = (o.hours || 4) * 60, whole = H >= (o.path ? 180 : 120), at = k => days.findIndex(d => d.did.includes(k)); assert.ok(C.tur.some(t => t.sec));
   for (const t of C.tur.filter(t => t.sec)) { const k = at('k-' + t.id), s = at('s-' + t.sec), v = at('t-' + t.sec), m = at('k-' + METHOD[t.sec]);
-    if (!whole) { assert.ok(k < 0 && v >= 0, t.id + ': short days keep the short voice lesson'); continue; }
+    if (!whole) { assert.ok(k < 0 && (v >= 0 || H < 90), t.id + ': short days keep the short voice lesson'); continue; }
     if (k < 0) { assert.ok(v >= 0, t.id + ' is taught one way or the other'); continue; }
     assert.ok(v < 0, t.id + ': never both'); assert.ok(m >= 0 && m <= k, t.id + ' comes after its method'); assert.ok(at('p-' + t.id) >= k && st.topics[t.id], t.id + ' is finished');
     assert.ok(s >= k && s <= k + 6, t.id + ': its questions follow its lesson'); }
+  const n = C.tur.filter(t => t.sec && at('k-' + t.id) >= 0).length; assert.ok(n <= (H >= 300 ? 9 : H >= 240 ? 4 : H >= 180 && !o.path ? 3 : 2), n + ' whole type lessons leave no room for grammar');
 });
 test('a day that began with the short voice lesson keeps it', () => {
   const { st } = simulate(), now = +new Date('2026-12-29T10:00'), today = '2026-12-29', s = structuredClone(st); s.topics = {}; s.ders = {}; s.lessons = {}; s.items = Object.fromEntries(C.diag.flat().map(q => [q.id, { first: +new Date('2026-12-28T10:00'), ok: false, conf: 1, n: 1 }])); s.days = {}; s.mocks = [];

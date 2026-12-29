@@ -4,8 +4,8 @@ import * as E from './engine.js';
 const L = 'ABCDE';
 // an explanation that says "the second option" is only true while the options keep their places
 export const PLACED = /(^|[^\p{L}])(([İi]lk|[Bb]irinci|[İi]kinci|[Üü]çüncü|[Dd]ördüncü|[Ss]on) (iki )?(şık|seçenek|cümle|söz|mesaj)|([Bb]irinci|[İi]kinci|[Üü]çüncü|[Dd]ördüncü|[Ss]onuncu)s[iıuü]|[Ss]on ikisi)/u;
-// a question may be asked in Turkish about an English sentence given in «»
-export const stem = s => rich(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/«(.+?)»/g, '<i lang="en">$1</i>'), tongue = s => /[çğıöşüİ]/i.test(s.replace(/«.+?»/g, '')) ? 'tr' : 'en';
+// a question may be asked in Turkish about an English sentence given in «»; a whole paragraph gets lines of its own, one for each numbered sentence
+export const stem = s => rich(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/«(.+?)»/g, (_, x) => `<i lang="en"${/\(II\)/.test(x) ? ` class="par">${x.split(/ (?=\([IV]+\) )/).map(y => `<span>${y}</span>`).join(' ')}` : x.length > 150 ? ` class="par">${x}` : `>${x}`}</i>`), tongue = s => /[çğıöşüİ]/i.test(s.replace(/«.+?»/g, '')) ? 'tr' : 'en';
 // typed answers: capitals, spaces, a final stop and Turkish ı never make a right answer wrong
 export const same = s => s.replace(/[İIı]/g, 'i').toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').replace(/[\s.,;!?]+$/, '').trim();
 const plain = s => same(s).replace(/[.,;:!?"“”()]/g, '').replace(/\s+/g, ' ');
@@ -17,7 +17,7 @@ const mark = (B, right, chosen) => B.forEach(x => { x.disabled = true; if (+x.da
 
 const KINDS = {
   mc(el, q, { seed, end }) {
-    const own = q.opts.map((_, i) => i), order = PLACED.test(q.why) ? own : E.shuffle(own, E.hash(q.q) + seed);
+    const own = q.opts.map((_, i) => i), order = PLACED.test(q.why) || q.opts.every(o => /^[IV]+$/.test(o)) ? own : E.shuffle(own, E.hash(q.q) + seed);
     el.innerHTML = `<p class="stem" lang="${tongue(q.q)}">${gapify(stem(q.q))}</p>${buttons(q.opts, order)}<div class="fb" aria-live="polite"></div>`;
     const B = [...el.querySelectorAll('.opt')]; B.forEach(b => b.onclick = () => { const o = +b.dataset.o; mark(B, q.ans, b); if (/-{4}/.test(q.q)) $('.stem', el).innerHTML = fill(q.q, q.opts[q.ans], 0, stem(q.q)); end(o === q.ans); });
   },
@@ -27,7 +27,7 @@ const KINDS = {
     f.onsubmit = e => { e.preventDefault(); if (i.readOnly || !i.value.trim()) return i.focus(); const ok = q.ans.some(a => same(a) === same(i.value)); i.readOnly = true; i.blur(); i.defaultValue = i.value; i.classList.add(ok ? 'right' : 'wrong'); $('button', f).remove(); $('.stem', el).innerHTML = fill(q.q, q.ans[0], 0, stem(q.q)); end(ok, ok ? '' : `<ins lang="en">${q.ans.map(esc).join('</ins> ya da <ins lang="en">')}</ins>. `); };
   },
   err(el, q, { end }) {
-    let k = -1; el.innerHTML = `<p class="soft small">Hatalı parçaya dokun.</p><p class="stem pcs" lang="en">${esc(q.q).replace(/\[\[(.+?)\]\]/g, (_, x) => `<button class="pc" data-k="${++k}">${x}</button>`)}</p><div class="fb" aria-live="polite"></div>`;
+    let k = -1; el.innerHTML = `<p class="soft small">Hatalı parçaya dokun.</p><p class="stem pcs" lang="${tongue(q.q)}">${esc(q.q).replace(/\[\[(.+?)\]\]/g, (_, x) => `<button class="pc" data-k="${++k}">${x}</button>`).replace(/«(.+?)»/g, (_, x) => `<i lang="en"${/<button/.test(x) ? ' class="par"' : ''}>${x}</i>`)}</p><div class="fb" aria-live="polite"></div>`;
     const B = [...el.querySelectorAll('.pc')]; B.forEach(b => b.onclick = () => { const ok = +b.dataset.k === q.ans; B.forEach(x => x.disabled = true); B[q.ans].classList.add('was'); B[q.ans].insertAdjacentHTML('afterend', ` <ins>${esc(q.fix)}</ins>`); if (!ok) b.classList.add('wrong'); end(ok); });
   },
   // each line goes into one of two or three groups
@@ -94,7 +94,7 @@ export function ask(el, q, { seed = 0, done, focus } = {}) {
 }
 // the sentence with its answer in place
 export const solved = q => {
-  if (q.t === 'err') { let k = -1; return esc(q.q).replace(/\[\[(.+?)\]\]/g, (_, x) => ++k === q.ans ? `<del>${x}</del> <ins>${esc(q.fix)}</ins>` : x); }
+  if (q.t === 'err') { let k = -1; return esc(q.q).replace(/\[\[(.+?)\]\]/g, (_, x) => ++k === q.ans ? `<del>${x}</del> <ins>${esc(q.fix)}</ins>` : x).replace(/«(.+?)»/g, '<i lang="en">$1</i>'); }
   if (q.t === 'find') { let k = -1; return esc(q.text).replace(/\[\[(.+?)\]\]/g, (_, x) => q.ok.includes(++k) ? `<ins>${x}</ins>` : x); }
   if (q.t === 'sort') return `<ul>${q.items.map(([x, k]) => `<li>${stem(x).replace(/_{2,}/g, '----')} <ins>${md(q.bins[k])}</ins></li>`).join('')}</ul>`;
   if (q.t === 'match') return `<ul>${q.pairs.map(([a, b]) => `<li>${stem(a)} <ins>${stem(b)}</ins></li>`).join('')}</ul>`;
