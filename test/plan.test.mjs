@@ -36,16 +36,18 @@ export function simulate({ hours = 4, booklets = true, skill = .6, log, path, sw
   }
   return { st, days, C, asked, cold };
 }
+// a type is taught by its short voice lesson or by its own whole lesson
+const met = (st, s) => st.lessons['tip-' + s] || C.tur.some(t => t.sec === s && st.topics[t.id]);
 for (const o of [{}, { booklets: false }, { hours: 2 }, { hours: 6 }, { hours: 1 }, { skill: .95 }, { skill: .05 }]) test('twenty days run without a dead end ' + JSON.stringify(o), () => {
   const { st, days } = simulate(o); const H = (o.hours || 4) * 60;
   for (const d of days.slice(0, -2)) if (!d.test) assert.ok(d.min <= H * 1.2, `${d.today} has ${d.min} min for ${H}`);
-  if (H >= 240) { for (const l of C.lessons.filter(l => l.kind === 'tip')) assert.ok(st.lessons[l.id], l.id + ' was never taught'); for (const d of days.slice(1, -2)) assert.ok(/okuma|deneme/.test(d.titles[0]), d.today + ' has no reading'); }
+  if (H >= 240) { for (const l of C.lessons.filter(l => l.kind === 'tip')) assert.ok(l.sec ? met(st, l.sec) : st.lessons[l.id], l.id + ' was never taught'); for (const d of days.slice(1, -2)) assert.ok(/okuma|deneme/.test(d.titles[0]), d.today + ' has no reading'); }
   if (H >= 240) assert.equal(st.mocks.length, o.booklets === false ? 2 : 5);
 });
 if (process.argv.includes('--show')) simulate({ log: console.log });
 if (process.argv.includes('--zero')) simulate({ log: console.log, path: 'sifir', hours: +process.argv.at(-1) || 4, more: process.argv.includes('--more') ? 1 : 0 });
 
-const ORDER = teachOrder(C).map(t => t.id), topicsOf = days => [...new Set(days.flatMap(d => d.did.filter(x => x.startsWith('k-')).map(x => x.slice(2).split('~')[0])).filter(x => !C.tur.some(t => t.id === x)))], LEAST = { 60: 4, 90: 6, 120: 8, 180: 11, 240: 16, 360: 24 }, turns = T => T.filter((x, i) => i && ORDER.indexOf(x) < ORDER.indexOf(T[i - 1])).length; // a lesson that did not seem to fit may still find a place at the end
+const ORDER = teachOrder(C).map(t => t.id), topicsOf = days => [...new Set(days.flatMap(d => d.did.filter(x => x.startsWith('k-')).map(x => x.slice(2).split('~')[0])).filter(x => !C.tur.some(t => t.id === x)))], LEAST = { 60: 4, 90: 6, 120: 8, 180: 10, 240: 14, 360: 24 }, turns = T => T.filter((x, i) => i && ORDER.indexOf(x) < ORDER.indexOf(T[i - 1])).length; // a lesson that did not seem to fit may still find a place at the end
 for (const o of [{}, { booklets: false }, { hours: 3 }, { hours: 2 }, { hours: 1.5 }, { hours: 1 }, { hours: 6 }, { skill: .05 }, { skill: .95 }]) test('from scratch: topics, types and words in order ' + JSON.stringify(o), () => {
   const { st, days } = simulate({ path: 'sifir', ...o }), H = (o.hours || 4) * 60, T = topicsOf(days), left = d => 19 - days.indexOf(d);
   assert.ok(days.every(d => !/Seviye testi/.test(d.titles[0])) && !Object.keys(st.items).some(id => C.byId[id].set === 'diag'), 'no level test');
@@ -55,15 +57,15 @@ for (const o of [{}, { booklets: false }, { hours: 3 }, { hours: 2 }, { hours: 1
   assert.ok(T.filter(x => st.topics[x]).length >= T.length - 1, 'a lesson that was begun is finished');
   for (const d of days) { const g = d.did.indexOf('g-konu'); if (g >= 0) assert.ok(d.did.slice(g).every(x => !x.startsWith('k-')), d.today + ' asks grammar before its topic'); }
   // the method of a type comes before its questions, and long texts wait
-  for (const s of TYPES) { const at = k => days.findIndex(d => d.did.includes(k)); if (at('s-' + s) >= 0) assert.ok(at('t-' + s) >= 0 && at('t-' + s) <= at('s-' + s), s); }
-  assert.ok(!days.slice(0, 4).some(d => d.did.includes('s-okuma')), 'reading waits'); if (H >= 120) { for (const s of TYPES) assert.ok(st.lessons['tip-' + s], s); const R = days.slice(7, -2).filter(d => d.did.some(x => /s-okuma|deneme/.test(x))).length; assert.ok(R >= (H >= 240 ? 11 : 6), 'reading on ' + R + ' of 11 days'); /* short days: the cold set brings a text too */ }
+  for (const s of TYPES) { const at = k => days.findIndex(d => d.did.includes(k)); const own = C.tur.find(t => t.sec === s), by = at('t-' + s) >= 0 ? at('t-' + s) : own ? at('k-' + own.id) : -1; if (at('s-' + s) >= 0) assert.ok(by >= 0 && by <= at('s-' + s), s); }
+  assert.ok(!days.slice(0, 4).some(d => d.did.includes('s-okuma')), 'reading waits'); if (H >= 120) { for (const s of TYPES) assert.ok(met(st, s), s); const R = days.slice(7, -2).filter(d => d.did.some(x => /s-okuma|deneme/.test(x))).length; assert.ok(R >= (H >= 240 ? 11 : 6), 'reading on ' + R + ' of 11 days'); /* short days: the cold set brings a text too */ }
   // the first full exam comes when the basic topics are behind
   const first = days.find(d => d.did.includes('deneme')); if (H >= 150) assert.equal(first.today, '2027-01-06'); else assert.equal(first, undefined);
   if (H >= 240) assert.equal(st.mocks.length, o.booklets === false ? 2 : 3);
 });
 for (const o of [{}, { hours: 2 }, { hours: 1 }, { skill: .05 }, { path: 'sifir' }, { path: 'sifir', hours: 2 }, { path: 'sifir', hours: 1 }]) test('methods, cold sets and twins ' + JSON.stringify(o), () => {
   const { st, days, cold, asked } = simulate(o), H = (o.hours || 4) * 60, at = k => days.findIndex(d => d.did.includes(k)), start = o.path ? 0 : days.findIndex(d => !/Seviye testi/.test(d.titles[0]));
-  for (const t of C.tur) assert.ok(at('p-' + t.id) >= 0 && at('p-' + t.id) <= start + (H >= 120 ? 5 : 7), t.id + ' is learned in the first days'); // both methods come before most of the questions
+  for (const t of C.tur.filter(t => !t.sec)) assert.ok(at('p-' + t.id) >= 0 && at('p-' + t.id) <= start + (H >= 120 ? 5 : 7), t.id + ' is learned in the first days'); // both methods come before most of the questions
   if (o.path) for (const [s, m] of Object.entries(METHOD)) if (at('s-' + s) >= 0) assert.ok(at('k-' + m) >= 0 && at('k-' + m) <= at('s-' + s), s + ' waits for its method');
   assert.ok(cold.length >= 10); const once = new Set();
   for (const [day, items] of cold) {
@@ -105,4 +107,17 @@ test('a day starts at midnight', () => {
   };
   const evening = run('2026-12-28T22:50'); assert.equal(evening('2026-12-28'), 'Seviye testi bitti'); assert.notEqual(evening('2026-12-29'), 'Seviye testi bitti'); // finished before midnight: the next day is a full one
   assert.equal(run('2026-12-29T00:10')('2026-12-29'), 'Seviye testi bitti');
+});
+for (const o of [{}, { hours: 2 }, { hours: 1 }, { skill: .05 }, { path: 'sifir' }, { path: 'sifir', hours: 3 }, { path: 'sifir', hours: 2 }]) test('a question type with its own lesson ' + JSON.stringify(o), () => {
+  const { st, days } = simulate(o), H = (o.hours || 4) * 60, whole = H >= (o.path ? 180 : 120), at = k => days.findIndex(d => d.did.includes(k)); assert.ok(C.tur.some(t => t.sec));
+  for (const t of C.tur.filter(t => t.sec)) { const k = at('k-' + t.id), s = at('s-' + t.sec), v = at('t-' + t.sec), m = at('k-' + METHOD[t.sec]);
+    if (!whole) { assert.ok(k < 0 && v >= 0, t.id + ': short days keep the short voice lesson'); continue; }
+    if (k < 0) { assert.ok(v >= 0, t.id + ' is taught one way or the other'); continue; }
+    assert.ok(v < 0, t.id + ': never both'); assert.ok(m >= 0 && m <= k, t.id + ' comes after its method'); assert.ok(at('p-' + t.id) >= k && st.topics[t.id], t.id + ' is finished');
+    assert.ok(s >= k && s <= k + 6, t.id + ': its questions follow its lesson'); }
+});
+test('a day that began with the short voice lesson keeps it', () => {
+  const { st } = simulate(), now = +new Date('2026-12-29T10:00'), today = '2026-12-29', s = structuredClone(st); s.topics = {}; s.ders = {}; s.lessons = {}; s.items = Object.fromEntries(C.diag.flat().map(q => [q.id, { first: +new Date('2026-12-28T10:00'), ok: false, conf: 1, n: 1 }])); s.days = {}; s.mocks = [];
+  s.plans = { [today]: { day: today, v: 3, at: now, main: 'okuma', second: 'yakin', units: [], fresh: 10, kal: 0, cold: [], ids: ['k1', 't-yakin', 's-yakin', 'k2'] } };
+  const p = dayPlan({ st: s, C, now, today, diagLeft: C.diag.map((l, i) => ({ n: i + 1, left: 0, all: l.length })), verifyLeft: 0, due: 0, errors: 0, topicsDue: 0 }); assert.ok(p.blocks.some(b => b.id === 't-yakin'), p.blocks.map(b => b.id).join());
 });

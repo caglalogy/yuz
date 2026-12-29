@@ -72,7 +72,7 @@ test('every matching round has exactly one solution', async () => {
 // ---------- content ----------
 const Q = q => { if (q.t === 'mc') { assert.ok(q.ans >= 0 && q.ans < q.opts.length, q.q); assert.equal(new Set(q.opts).size, q.opts.length, q.q); } else if (q.t === 'write') { assert.equal(q.q.split('----').length, 2, q.q); assert.ok(q.ans.length); } else { const n = q.q.match(/\[\[.+?\]\]/g).length; assert.ok(q.t === 'err' && n >= 3 && q.ans < n && q.fix, q.q); } assert.ok(q.why, q.q); };
 test('the library is complete', () => {
-  assert.equal(T.list.length, 36); assert.equal(ALL.length, 38); assert.equal(new Set(ALL.map(t => t.id)).size, ALL.length); const all = []; assert.ok(T.types.every(t => t.how) && Object.values(METHOD).every(m => T.types.some(t => t.id === m)));
+  assert.equal(T.list.length, 36); assert.equal(ALL.length, 40); assert.equal(new Set(ALL.map(t => t.id)).size, ALL.length); const all = []; assert.ok(T.types.every(t => t.how) && Object.values(METHOD).every(m => T.types.some(t => t.id === m)));
   for (const t of ALL) { assert.ok(T.groups[t.group], t.id); assert.ok(!t.les || LES.some(l => l.id === t.les), t.id); for (const s of t.skills) assert.ok(SK[s], t.id + ' ' + s); assert.equal(t.test.length, 12, t.id); assert.ok(t.parts.length >= 4 && t.parts.every(p => p.check && !p.blocks)); const q = [...t.warm, ...t.parts.map(p => p.check), ...t.test]; q.forEach(Q); all.push(...q.map(x => x.q)); }
   assert.equal(new Set(all).size, all.length, 'no question twice');
   for (const s of Object.keys(SK).filter(s => s.startsWith('g-'))) assert.ok(T.list.some(t => t.skills.includes(s)), s + ' has no topic');

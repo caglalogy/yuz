@@ -18,7 +18,7 @@ function weak(st, t) { const T = st.topics[t.id], s = new Set(); for (const m of
 
 export function home(view, id, { C, st, start, quick, lesson, drill }) {
   const T = C.tur.some(t => t.id === id) ? C.tur : C.topics, i = T.findIndex(t => t.id === id), t = T[i]; if (!t) return location.hash = '#konular';
-  const les = C.lessons.find(l => l.id === t.les), s = stateOf(st, id), R = row(st, id), S = stages(t), n = S.filter(x => R[x.k]).length, nx = upcoming(st, t), test = st.topics[id], W = weak(st, t), passed = test?.score >= E.PASS, near = S.find(x => x.k === nx), total = S.reduce((a, x) => a + (x.opt ? 0 : x.min), 0) + t.mins.test;
+  const les = C.lessons.find(l => t.sec ? l.kind === 'tip' && l.sec === t.sec : l.id === t.les), own = t.sec ? { sec: t.sec, n: 10 } : !t.how && C.skills[t.skills[0]] && { skill: t.skills[0], n: 10 }, s = stateOf(st, id), R = row(st, id), S = stages(t), n = S.filter(x => R[x.k]).length, nx = upcoming(st, t), test = st.topics[id], W = weak(st, t), passed = test?.score >= E.PASS, near = S.find(x => x.k === nx), total = S.reduce((a, x) => a + (x.opt ? 0 : x.min), 0) + t.mins.test;
   const line = (x, j) => { const r = R[x.k], w = W.has(x.k), d = w ? 'm' : passed && !r && +x.k ? 'y' : dot(r); return `<a class="row${x.k === nx ? ' next' : ''}" href="#ders-${id}-${x.k}"><span class="o ${d}">${d === 'y' ? '✓' : d ? '' : j || '?'}</span><span class="t">${md(x.h)}</span><span class="n">${r ? `${r.right}/${r.n}` : x.min + ' dk'}</span><span class="s">${w ? 'Testte buradan kaçırdın, yeniden bak.' : md(x.sub)}</span></a>`; };
   view.innerHTML = `<article class="konu"><p><a href="#konular" class="soft">Konular</a></p><h1>${esc(t.title)}</h1><p class="soft">${esc(t.sub)}</p>
   <p class="small meta"><span>${LEVEL[t.level]}</span><span>${total} dk, istediğin yerde böl</span>${s === 'yeni' ? '' : `<span>${STATE[s]}</span>`}</p>
@@ -28,14 +28,14 @@ export function home(view, id, { C, st, start, quick, lesson, drill }) {
   ${!t.how && !test && !n ? `<p class="soft small" style="margin-top:.6rem">${prefs.get('yuz.bil.' + id) ? 'Kısa testte eksik çıktı, dersi baştan al.' : 'Biliyorsan 6 soruluk kısa testi çöz. 5 doğru yaparsan konuyu geçersin.'}</p>` : ''}
   <section><h2>Öğren</h2><div class="list">${S.slice(0, t.st.length + 1).map(line).join('')}</div></section>
   <section><h2>Pekiştir ve sına</h2><div class="list">${S.slice(t.st.length + 1).map((x, j) => line(x, j + t.st.length + 1)).join('')}<button class="row${nx === 'test' ? ' next' : ''}" data-t><span class="o ${passed ? 'y' : test ? 'm' : ''}">${passed ? '✓' : test ? '' : S.length}</span><span class="t">Test</span><span class="n">${test ? '%' + Math.round(100 * test.score) : t.mins.test + ' dk'}</span><span class="s">12 soru: seç, yaz, hatayı bul. 10 doğru yaparsan iki gün sonra kısa bir testle geri gelir.</span></button></div></section>
-  ${!t.how && (les || C.skills[t.skills[0]]) ? `<section><h2>Dilersen</h2><p class="acts">${les ? `<button class="alt" id="ls">${les.min} dakikalık sesli anlatım</button>` : ''}${C.skills[t.skills[0]] ? '<button class="alt" id="dr">Sınav tipi sorular çöz</button>' : ''}</p></section>` : ''}
+  ${les || own ? `<section><h2>Dilersen</h2><p class="acts">${les ? `<button class="alt" id="ls">${les.min} dakikalık sesli anlatım</button>` : ''}${own ? '<button class="alt" id="dr">Sınav tipi sorular çöz</button>' : ''}</p></section>` : ''}
   <nav class="pn" aria-label="Diğer konular">${T[i - 1] ? `<a href="#konu-${T[i - 1].id}">← ${esc(T[i - 1].title)}</a>` : '<span></span>'}${T[i + 1] ? `<a href="#konu-${T[i + 1].id}">${esc(T[i + 1].title)} →</a>` : ''}</nav></article>`;
   // the proof at the end: every ability with what the learner's own answers say about it
   function done() {
     const w = R.gor?.w; return `<section class="can"><h2>Artık bunları yapabiliyorsun</h2><ul>${t.st.map(([, can], j) => `<li class="${W.has(String(j + 1)) ? 'no' : ''}">${md(can)}${W.has(String(j + 1)) ? ` <a href="#ders-${id}-${j + 1}">Testte buradan kaçırdın, yeniden bak</a>` : ''}</li>`).join('')}</ul><p>${w !== undefined ? `Derse başlarken 2 sorudan ${w} doğru yapmıştın. Son testinde` : 'Son testinde'} her 100 sorunun ${Math.round(100 * test.score)} tanesi doğru${s === 'oturdu' ? '; iki ayrı günde kanıtladın, konu oturdu.' : '. Birkaç gün sonra kısa bir testle geri gelecek; o da tutunca "Oturdu" derim.'}</p></section>`;
   }
   view.querySelectorAll('[data-t]').forEach(b => b.onclick = () => start([id])); if ($('#bl')) $('#bl').onclick = () => quick(id);
-  if ($('#dr')) $('#dr').onclick = () => drill(t.skills[0]); if ($('#ls')) $('#ls').onclick = () => lesson(les.id);
+  if ($('#dr')) $('#dr').onclick = () => drill(own); if ($('#ls')) $('#ls').onclick = () => lesson(les.id);
 }
 
 // ---------- what explanations are made of ----------
