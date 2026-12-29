@@ -133,8 +133,9 @@ function build(x) {
     return { title: 'Deneme günü', note: 'Analiz yarın. Bugün sonucu gör, üzerinde durma.', blocks: B };
   }
 
+  const dort = (C.tur || []).find(t => t.id === METHOD.okuma), soon = t => t.sec ? !zero && t.sec === 'okuma' && dort && studied(st, dort) ? 0 : 2 : 1; // reading questions come every day, so the reading lesson follows its method at once
   const tur = neu && (!zero || zdays >= 1) ? (C.tur || []).filter(t => !st.topics[t.id] && (!t.sec || begun(st, t) || long(t.sec) && (!zero || TYPES.slice(0, TYPES.indexOf(t.sec)).filter(tip).length < 2)))
-    .sort((a, b) => begun(st, b) - begun(st, a) || !!a.sec - !!b.sec || (a.sec && b.sec && !zero ? T[b.sec].lost - T[a.sec].lost : 0)) : []; // methods still to be learned, then question types where most is lost; from scratch the methods wait for the second day and a type for its turn
+    .sort((a, b) => begun(st, b) - begun(st, a) || soon(a) - soon(b) || (a.sec && b.sec && !zero ? T[b.sec].lost - T[a.sec].lost : 0)) : []; // methods still to be learned, then question types where most is lost; from scratch the methods wait for the second day and a type for its turn
   const all = C.topics, find = id => all.find(t => t.id === id) || C.tur?.find(t => t.id === id), gq = zero ? topicQueue(st, C, lessonRoom(st, H, left) - (tur.length || zdays ? (C.tur || []).filter(t => !st.topics[t.id] && (!t.sec || long(t.sec))) : []).reduce((m, t) => m + partMin(t, 'a', st) + partMin(t, 'b', st), 0)) : needQueue(st, C), zq = [...tur.slice(0, 1), ...gq, ...tur.slice(1)] /* one method a day, grammar next to it */, ztypes = (H < 150 ? [...TYPES.slice(0, 5), 'okuma', ...TYPES.slice(5).filter(s => s !== 'okuma')] : TYPES).filter(tip), /* on short days reading may not wait for the other types */ scratch = zero && (F ? !!F.tops : left > 2 && (zq.length || ztypes.length));
 
   // 4. ordinary day: hardest thinking first, words at both ends of the day
