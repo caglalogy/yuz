@@ -49,6 +49,21 @@ section{margin-top:2.2rem}section>h2{margin-bottom:.8rem}
 .key span{display:flex;gap:.4rem;align-items:center}.key i{width:.85rem;height:.85rem;border-radius:50%;border:1.6px solid var(--pink)}
 .key i.y{background:var(--lead);border-color:var(--lead)}.key i.m{background:linear-gradient(90deg,var(--lead) 50%,transparent 50%);border-color:var(--lead)}
 
+/* the day: one big answer bubble with a piece of the ring for each part, then the days until the exam */
+.day{display:grid;grid-template-columns:8.6rem 1fr;gap:1.1rem;align-items:center}.day h2{margin-bottom:.3rem}.day p{font-size:.95rem;line-height:1.45}
+.bub{position:relative;width:8.6rem;aspect-ratio:1;padding:0;border-radius:50%;display:grid;place-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.bub:disabled{opacity:1}.bub svg{position:absolute;inset:0;width:100%;height:100%;stroke:none}
+.seg{fill:none;stroke-width:9;stroke-linecap:butt;stroke:color-mix(in srgb,var(--pink) 24%,var(--wash));transition:stroke .7s}.seg.on{stroke:var(--pink)}.bub.ok .seg{stroke:var(--lead)}
+.hub{fill:var(--bg)}.scr{fill:none;stroke:var(--lead);stroke-width:9.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1}.fil{fill:var(--lead);opacity:0}.ok .fil{opacity:1}
+.bub span{position:relative;font-weight:800;font-size:1.9rem;letter-spacing:-.03em;line-height:1.05;text-align:center;font-variant-numeric:tabular-nums;transition:opacity .15s}.bub small{display:block;font-size:.8rem;font-weight:600;letter-spacing:0;color:var(--soft)}.bub.ok span{color:var(--bg);font-size:2.6rem}.bub.ok small{color:inherit}
+.bub.rdy{touch-action:none;animation:call 1.6s ease-in-out infinite}.bub.rdy span{font-size:1.05rem;letter-spacing:-.01em}.bub.held{animation:none;transform:scale(.97)}.bub.held span{opacity:0}.bub.fresh span{animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes call{50%{transform:scale(1.035)}}@keyframes pop{0%{transform:scale(.4)}}
+.nxt{width:100%;max-width:46rem;margin-top:1.1rem;text-align:start;line-height:1.3;padding-block:.6rem}
+.road{display:grid;grid-template-columns:repeat(10,1fr);gap:.35rem;margin-top:1.2rem;max-width:46rem}@media(min-width:40rem){.road{grid-template-columns:repeat(20,1fr)}}
+.road i{font-style:normal;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;line-height:1;border:1.6px solid color-mix(in srgb,var(--pink) 45%,var(--wash));color:var(--soft);font-size:.78rem;font-weight:600;font-variant-numeric:tabular-nums}
+.road .f,.rk .f{background:var(--lead);border-color:var(--lead);color:var(--bg)}.road .h,.rk .h{background:linear-gradient(90deg,color-mix(in srgb,var(--lead) 32%,var(--wash)) 50%,transparent 50%);border-color:var(--lead);color:var(--ink)}.road .g,.rk .g{border-style:dashed;border-color:var(--ink);color:var(--ink)}.road .b,.rk .b{background:var(--pink);border-color:var(--pink);color:var(--on)}
+.road .t{border:2.6px solid var(--pink);color:var(--pink);font-weight:800}.road .e{border-color:var(--pink);color:var(--pink);font-weight:800;font-size:.62rem;letter-spacing:-.03em}.road .pop{animation:pop .5s cubic-bezier(.2,1.6,.4,1)}
+.road .dots3{border-color:transparent}.rk{margin-top:.7rem;color:var(--soft);font-size:.8rem;gap:.3rem .85rem}.gain{margin-top:1rem;padding-top:.9rem;border-top:1px solid var(--line);outline:0}.gain>b:first-child{display:block}.gain.in{animation:in .45s both}.note .alt,.sheet .alt{background:var(--bg)}
+
 /* lists of work */
 .list{display:grid;border-top:1px solid var(--line)}
 .row{display:grid;grid-template-columns:auto 1fr auto;gap:.2rem .9rem;align-items:center;text-align:start;padding:.85rem .2rem;border-radius:0;border-bottom:1px solid var(--line);width:100%}

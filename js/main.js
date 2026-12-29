@@ -11,6 +11,7 @@ import * as play from './play.js';
 import * as gloss from './gloss.js';
 import * as kalip from './kalip.js';
 import * as tags from './tags.js';
+import * as gun from './gun.js';
 
 let C, st = E.newState(), events = [];
 const view = $('#view'), today = () => dayKey();
@@ -124,15 +125,23 @@ function bubbles(sc) {
   let h = ''; for (const s of E.SECTIONS) { const e = sc.by[s.id], solid = Math.round(s.n * e.solid), mid = Math.round(s.n * e.t); for (let k = 0; k < s.n; k++) h += `<i class="${e.n < 3 ? '' : k < solid ? 'y' : k < mid ? 'm' : ''}" title="${esc(s.name)} ${s.from + k}">${s.from + k}</i>`; } return h;
 }
 const row = (b, i, next) => `<button class="row ${b.done ? 'done' : ''} ${next ? 'next' : ''}" data-b="${i}"><span class="o">${b.done ? '✓' : i + 1}</span><span class="t">${esc(b.title)}</span><span class="n">${b.min ? b.min + ' dk' : ''}</span><span class="s">${esc(b.sub)}</span></button>`;
+// the 80 questions of the exam as they stand today
+const scoreSheet = () => { const sc = E.scoreEstimate(st); return `<div class="sheet"><div class="score">${sc.ready ? `<b>${fmt(sc.mid)}</b><p><strong>Bugün girsen beklenen puanın.</strong><br>Büyük ihtimalle ${fmt(sc.low)} ile ${fmt(sc.high)} arası.${zero() && !st.mocks.length ? ' Alıştırmalardan hesapladım; ilk denemede netleşir.' : ''}</p>` : `<b>?</b><p><strong>Puanını henüz bilmiyoruz.</strong><br>${zero() ? 'Soru çözdükçe burada gerçekçi bir tahmin belirecek.' : 'Seviye testini bitirince burada gerçekçi bir tahmin göreceksin.'}</p>`}</div>
+    <div class="dots" role="img" aria-label="Sınavın 80 sorusu: ${sc.ready ? `beklenen ${Math.round(sc.correct)} doğru` : 'henüz ölçülmedi'}">${bubbles(sc)}</div><div class="key"><span><i class="y"></i>Sağlam</span><span><i class="m"></i>Kesin değil</span><span><i></i>${sc.ready ? 'Kazanılacak' : 'Ölçülmedi'}</span></div></div>`; };
+let seen = {}; // how many parts of the day were finished when the learner last saw the ring
 const screens = {
   bugun() {
-    const sc = E.scoreEstimate(st), p = dayPlan(ctxAll()), left = Math.round((new Date(st.profile.examDate + 'T12:00') - new Date(today() + 'T12:00')) / E.DAY), nx = p.blocks.findIndex(b => !b.done), tot = p.blocks.reduce((a, b) => a + b.min, 0);
+    const p = dayPlan(ctxAll()), left = daysLeft(), nx = p.blocks.findIndex(b => !b.done), tot = p.blocks.reduce((a, b) => a + b.min, 0);
     const kept = st.plans[planKey(today(), p.round)]; if (p.freeze && (!kept || (kept.path || '') !== (p.freeze.path || '') || (kept.v || 1) < p.freeze.v)) rec('plan', p.freeze);
     view.innerHTML = `<h1>${left > 0 ? `Sınava ${left} gün` : left === 0 ? 'Bugün sınav günü' : 'Sınav geçti'}</h1><p class="soft">${trDate(today())} · ${esc(phaseOf(left))}</p>
-    <div class="sheet"><div class="score">${sc.ready ? `<b>${fmt(sc.mid)}</b><p><strong>Bugün girsen beklenen puanın.</strong><br>Büyük ihtimalle ${fmt(sc.low)} ile ${fmt(sc.high)} arası.${zero() && !st.mocks.length ? ' Alıştırmalardan hesapladım; ilk denemede netleşir.' : ''}</p>` : `<b>?</b><p><strong>Puanını henüz bilmiyoruz.</strong><br>${zero() ? 'Soru çözdükçe burada gerçekçi bir tahmin belirecek.' : 'Seviye testini bitirince burada gerçekçi bir tahmin göreceksin.'}</p>`}</div>
-    <div class="dots" role="img" aria-label="Sınavın 80 sorusu: ${sc.ready ? `beklenen ${Math.round(sc.correct)} doğru` : 'henüz ölçülmedi'}">${bubbles(sc)}</div><div class="key"><span><i class="y"></i>Sağlam</span><span><i class="m"></i>Kesin değil</span><span><i></i>${sc.ready ? 'Kazanılacak' : 'Ölçülmedi'}</span></div></div>
-    <section id="gun"><h2>${esc(p.title)}</h2>${p.next ? `<div class="note" style="margin-bottom:1.1rem"><p><strong>${p.round ? 'Bunu da bitirdin.' : 'Bugünü bitirdin.'}</strong> Burada bırakabilirsin. Devam etmek istersen sıradaki günün konularını ve sorularını şimdi aç; yarın kaldığın yerden sürer.${p.low === undefined ? '' : p.low ? ` <strong>Yeni soruların azaldı:</strong> ${p.low} tane kaldı. Her gün öne geçersen son günlerde çözdüğün sorular yeniden gelir.` : ' <strong>Yeni soru kalmadı:</strong> çözdüğün sorular yeniden gelecek.'}</p><p style="margin-top:.8rem"><button class="go" id="nxd">Sıradaki güne geç</button></p></div>` : p.note ? `<p class="soft" style="margin:-.4rem 0 .9rem">${esc(p.note)}</p>` : ''}<div class="list">${p.blocks.map((b, i) => row(b, i, i === nx)).join('')}</div><p class="soft small" style="margin-top:.7rem">Toplam ${fmt(Math.round(tot / 6) / 10)} saat. Sırayla git; kaçırdığın blok yarına yığılmaz, plan kendini yeniden kurar.</p>${p.title === 'Seviye testi' ? '<p class="note" style="margin-top:1.2rem;max-width:40rem"><strong>Test çözmek istemiyor musun?</strong> Konuları, kelimeleri ve soru tiplerini baştan, sırayla öğrenerek de ilerleyebilirsin. <button class="text" id="sfr" style="display:block;padding-inline:0">Sıfırdan başla</button></p>' : ''}</section>`;
+    ${gun.sheet({ st, C, p, left, today: today(), from: seen.day === today() + '~' + p.round ? seen.n : undefined })}
+    <section id="gun"><h2>${esc(p.title)}</h2>${p.next ? `<div class="note" style="margin-bottom:1.1rem"><p><strong>${p.round ? 'Bunu da bitirdin.' : 'Bugünü bitirdin.'}</strong> Burada bırakabilirsin. Devam etmek istersen sıradaki günün konularını ve sorularını şimdi aç; yarın kaldığın yerden sürer.${p.low === undefined ? '' : p.low ? ` <strong>Yeni soruların azaldı:</strong> ${p.low} tane kaldı. Her gün öne geçersen son günlerde çözdüğün sorular yeniden gelir.` : ' <strong>Yeni soru kalmadı:</strong> çözdüğün sorular yeniden gelecek.'}</p><p style="margin-top:.8rem"><button class="${st.gun[today()]?.kod ? 'go' : 'alt'}" id="nxd">Sıradaki güne geç</button></p></div>` : p.note ? `<p class="soft" style="margin:-.4rem 0 .9rem">${esc(p.note)}</p>` : ''}<div class="list">${p.blocks.map((b, i) => row(b, i, i === nx)).join('')}</div><p class="soft small" style="margin-top:.7rem">Toplam ${fmt(Math.round(tot / 6) / 10)} saat. Sırayla git; kaçırdığın blok yarına yığılmaz, plan kendini yeniden kurar.</p>${p.title === 'Seviye testi' ? '<p class="note" style="margin-top:1.2rem;max-width:40rem"><strong>Test çözmek istemiyor musun?</strong> Konuları, kelimeleri ve soru tiplerini baştan, sırayla öğrenerek de ilerleyebilirsin. <button class="text" id="sfr" style="display:block;padding-inline:0">Sıfırdan başla</button></p>' : ''}</section>`;
     if ($('#nxd')) $('#nxd').onclick = e => { e.target.disabled = true; rec('plan', dayPlan({ ...ctxAll(), round: p.round + 1 }).freeze).then(() => { render(); $('#gun').scrollIntoView(); }); };
+    // a part that has just been finished: the learner sees its piece of the ring fill in
+    const now = { day: today() + '~' + p.round, n: p.blocks.filter(b => b.done).length }, more = seen.day === now.day && now.n > seen.n; seen = now;
+    const fresh = view.querySelectorAll('.seg.new'); if (fresh.length) requestAnimationFrame(() => requestAnimationFrame(() => fresh.forEach(x => x.classList.add('on')))); if (more) scrollTo({ top: 0, behavior: 'smooth' });
+    const bub = $('#bub'); if (bub && !bub.disabled) { if (!st.gun[today()]) rec('gun', { day: today() }); gun.hold(bub, coded, () => toast('Bir saniye basılı tut.')); }
+    if ($('#nxb')) $('#nxb').onclick = () => { const b = p.blocks[nx]; actions[b.go](b.arg ?? b); };
     if ($('#sfr')) $('#sfr').onclick = () => rec('profile', { path: 'sifir' }).then(() => { toast('Artık sıfırdan ilerliyorsun. Hesap sayfasından geri dönebilirsin.'); render(); scrollTo(0, 0); });
     view.querySelectorAll('[data-b]').forEach(e => e.onclick = () => { const b = p.blocks[+e.dataset.b]; actions[b.go](b.arg ?? b); });
   },
@@ -175,16 +184,16 @@ const screens = {
     view.querySelectorAll('[data-s]').forEach(e => e.onclick = () => actions.drill({ skill: e.dataset.s, n: 10 }));
   },
   hesap() {
-    const u = store.user(), p = st.profile;
-    view.innerHTML = `<h1>${esc(p.name || u?.name || 'Hesap')}</h1>
-    <section>${!store.cloud ? '<p class="note">Hesap sunucusu henüz bağlı değil. İlerlemen bu cihazda saklanıyor.</p>' : u ? `<p>${esc(u.email)}<br><span class="soft" id="sy">İlerlemen hesabında saklanıyor.</span></p><p style="margin-top:.8rem"><button class="alt" id="syn">Şimdi eşitle</button> <button class="text" id="out">Çıkış yap</button></p><details style="margin-top:.8rem"><summary>Şifreni değiştir</summary><form id="cf" style="margin-top:.8rem"><input type="email" autocomplete="username" value="${esc(u.email)}" hidden><label>Yeni şifre<input id="cw" type="password" minlength="8" required autocomplete="new-password"></label><button class="alt">Değiştir</button></form></details>` : authForm('up')}</section>
+    const u = store.user(), p = st.profile, signed = !store.cloud || u;
+    view.innerHTML = `<h1>${esc(p.name || u?.name || 'Hesap')}</h1>${signed ? scoreSheet() : ''}
+    <section>${!store.cloud ? '<p class="note">Hesap sunucusu henüz bağlı değil. İlerlemen bu cihazda saklanıyor.</p>' : u ? `<p>${esc(u.email)}<br><span class="soft" id="sy">İlerlemen hesabında saklanıyor.</span></p><p style="margin-top:.8rem"><button class="alt" id="syn">Şimdi eşitle</button> <button class="text" id="out">Çıkış yap</button></p><details style="margin-top:.8rem"><summary>Şifreni değiştir</summary><form id="cf" style="margin-top:.8rem"><input type="email" autocomplete="username" value="${esc(u.email)}" hidden><label>Yeni şifre<input id="cw" type="password" minlength="8" required autocomplete="new-password"></label><button class="alt">Değiştir</button></form></details>` : authForm('up')}</section>${signed ? '' : scoreSheet()}
     <section><h2>Plan ayarların</h2><form id="pf"><label>Adın<input id="pn" autocomplete="given-name" maxlength="40" value="${esc(p.name || '')}"></label><label>Sınav tarihin<input id="pd" type="date" required value="${esc(p.examDate)}"></label><label>Günde kaç saat?<select id="ph">${[1, 1.5, 2, 3, 4, 5, 6].map(h => `<option value="${h}" ${h === p.hours ? 'selected' : ''}>${fmt(h)} saat</option>`).join('')}</select></label>${ways(p.path)}<label class="tick"><input type="checkbox" id="pb" ${p.booklets ? 'checked' : ''}><span>2025 Mart, 2026 Nisan ve 2026 Kasım YDS kitapçıkları bende var</span></label><button class="go">Kaydet</button></form></section>
     <section><h2>Telefona ya da Mac'e kur</h2><p><strong>iPhone:</strong> ${HOW.phone}</p><p style="margin-top:.5rem"><strong>Android:</strong> ${HOW.android}</p><p style="margin-top:.5rem"><strong>Mac:</strong> ${HOW.mac}</p>${installed || store.user() ? '' : '<p class="soft small" style="margin-top:.5rem">Tarayıcıda çalıştıysan önce burada hesap aç, sonra kurulu uygulamada giriş yap.</p>'}</section>
     <section><h2>Bu plan neye dayanıyor?</h2><p>${C.method.sources.length} kaynak ve 240 gerçek soru. <a href="#yontem">Yöntemi ve kaynakları gör</a></p></section>
     <section><h2>Verilerin</h2><p><button class="alt" id="cp">Yedeği kopyala</button></p><p class="soft small" style="margin-top:.5rem">${events.length} kayıt. Yedek, panoya metin olarak kopyalanır.</p><details style="margin-top:.8rem"><summary>Yedekten geri yükle</summary><form id="rf" style="margin-top:.8rem"><label>Kopyaladığın yedeği buraya yapıştır<textarea id="rt" rows="4" required spellcheck="false"></textarea></label><button class="alt">Geri yükle</button><p class="soft small">Buradaki kayıtlar silinmez, yedektekiler eklenir.</p></form></details></section>`;
     $('#rf').onsubmit = async e => {
       e.preventDefault(); let l = null; try { l = JSON.parse($('#rt').value); } catch { }
-      const kinds = ['profile', 'ans', 'plan', 'vocab', 'card', 'mock', 'why', 'lesson', 'block', 'topic', 'ders', 'feed', 'match', 'add'];
+      const kinds = ['profile', 'ans', 'plan', 'vocab', 'card', 'mock', 'why', 'lesson', 'block', 'topic', 'ders', 'feed', 'match', 'add', 'gun'];
       if (!Array.isArray(l) || !l.length || !l.every(x => x && typeof x.id === 'string' && Number.isFinite(x.ts) && kinds.includes(x.kind) && x.data && typeof x.data === 'object')) return toast('Bu bir yedek değil. Metnin tamamını yapıştırdığından emin ol.');
       try { const n = events.length; await store.importEvents(l.map(({ id, ts, kind, data }) => ({ id, ts, kind, data }))); await reload(); render(); toast(`${events.length - n} kayıt eklendi.`); store.sync?.(); } catch { toast('Geri yüklenemedi. Depolama alanını kontrol et.'); }
     };
@@ -210,6 +219,12 @@ const screens = {
     if ($('#rv')) $('#rv').onclick = () => run.questions({ items: wrong, passages: C.passages, seed: 29, tap, review: Object.fromEntries(its.map(q => [q.id, d.order[q.n]])), done: () => render() });
   },
 };
+// the bubble is full: the day is coded, and an earlier empty day closes a moment later
+async function coded() {
+  await rec('gun', { day: today(), kod: 1 }); render(); if (!$('.bub.ok')) return; $('.bub.ok').classList.add('fresh'); $('.gain').classList.add('in'); $('.gain').focus({ preventScroll: true });
+  const cell = d => view.querySelector(`.road [data-day="${d}"]`), m = gun.road(st, C, today()).mended, g = m && cell(m); cell(today())?.classList.add('pop');
+  if (g) { g.className = 'g'; setTimeout(() => { g.className = 'b pop'; }, 650); }
+}
 const reasons = () => { const n = {}; for (const r of Object.values(st.why)) n[r] = (n[r] || 0) + 1; const t = Object.values(n).reduce((a, b) => a + b, 0), top = Object.entries(n).sort((a, b) => b[1] - a[1]); const p = st.proof;
   return t >= 5 || p.n >= 5 ? `<section><h2>Neden puan kaçıyor?</h2><div class="list">${t >= 5 ? top.map(([k, v]) => `<div class="row"><span class="o">${v}</span><span class="t">${esc(run.WHYS[k] || k)}</span><span class="n">%${Math.round(100 * v / t)}</span></div>`).join('') : ''}${p.n >= 5 ? `<div class="row"><span class="o">${p.n}</span><span class="t">Okumada kanıt cümlesini bulma</span><span class="n">%${Math.round(100 * p.hit / p.n)}</span></div>` : ''}</div></section>` : ''; };
 // what the wrong options did to the learner, and the stop of the lesson that teaches it

@@ -46,23 +46,26 @@ const WEIGHT = { diag: 1, verify: 1, cold: 1, /* mixed, timed and unseen, the da
 export const newState = () => ({ added: {},
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
   topics: {}, ders: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
+  gun: {}, act: {}, closed: [],
   answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
 });
 
+// how much work of a day each record stands for, about one unit a question; only used to tell a day with study from an empty one
+const WORK = { ans: 1, card: 1, vocab: 20, mock: 80, ders: 10, topic: 12, lesson: 10 };
 export function applyEvent(st, e) {
-  const d = e.data || {};
+  const d = e.data || {}; if (WORK[e.kind]) { const k = startOfDay(e.ts); st.act[k] = (st.act[k] || 0) + WORK[e.kind]; }
   switch (e.kind) {
     case 'profile': Object.assign(st.profile, d); break;
     case 'ans': {
       const conf = effectiveConf(d.conf, d.ms, d.words);
       const it = st.items[d.item] ||= { n: 0, right: 0, wrong: 0, first: e.ts };
       const firstTime = it.n === 0;
-      it.n++; it[d.ok ? 'right' : 'wrong']++; it.ok = !!d.ok; it.conf = conf; it.last = e.ts; it.choice = d.choice; it.sec = d.sec; it.skill = d.skill;
+      it.n++; it[d.ok ? 'right' : 'wrong']++; it.ok = !!d.ok; it.conf = conf; it.last = e.ts; it.choice = d.choice; it.sec = d.sec; it.skill = d.skill; if (!d.ok) it.bad = e.ts;
       // error box: wrong, or right without being sure, stays until answered right + sure on two different days
       // a twin (another question on the same skill) answers for the question that was missed, so one mistake never becomes two
       const bx = d.twin && d.twin !== d.item ? st.items[d.twin] : it;
       if (bx && (!d.ok || conf !== SURE)) { bx.box = 0; bx.due = e.ts + DAY * .8; }
-      else if (bx?.box !== undefined) { bx.box++; bx.due = e.ts + DAY * (bx.box === 1 ? 2.6 : 99); if (bx.box >= 2) delete bx.box; }
+      else if (bx?.box !== undefined) { bx.box++; bx.due = e.ts + DAY * (bx.box === 1 ? 2.6 : 99); if (bx.box >= 2) { delete bx.box; if (bx.bad) st.closed.push({ id: bx === it ? d.item : d.twin, by: d.item, ts: e.ts, ms: d.ms }); } }
       if (bx) bx.met = e.ts; // when this mistake was last worked on
       if (!firstTime) break; // the same question can never prove knowledge twice
       st.answered++; if (d.ev !== undefined) { st.proof.n++; if (d.ev) st.proof.hit++; }
@@ -101,6 +104,7 @@ export function applyEvent(st, e) {
       if (d.id) f.seen[d.id] = { ok: !!d.ok, last: e.ts }; if (d.w) shaky(st, d.w, d.ok); break;
     }
     case 'match': { const m = st.match[d.m] ||= { plays: 0 }; m.plays++; if (!d.miss?.length && (!m.best || d.ms < m.best)) m.best = d.ms; for (const w of d.miss || []) shaky(st, w, false); break; }
+    case 'gun': { const g = st.gun[d.day] ||= {}; if (d.kod) g.kod ||= e.ts; break; } // every part of the day is done; kod: the learner has filled in the bubble
     case 'block': { const k = st.days[d.day] ||= {}; k[d.id] = { done: d.done, min: d.min || 0 }; st.minutes += d.min || 0; break; }
   }
   return st;
@@ -162,6 +166,7 @@ export function gradeCard(c, g, ts, examDate) {
   if (g === 0) { if (n.box > 1) n.lapses++; n.box = 0; }
   else if (g === 1) n.box = Math.max(1, n.box);
   else n.box = Math.min(STEPS.length - 1, n.box + (g === 3 ? 2 : 1));
+  if (n.box >= 3 && !((c?.box || 0) >= 3)) n.got = ts; // the day a word was learned
   const step = STEPS[n.box];
   n.due = step < 1 ? ts + step * DAY : startOfDay(ts) + step * DAY;
   if (n.due > last && ts < last - DAY * .5) n.due = last;
