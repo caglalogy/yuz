@@ -26,7 +26,7 @@ export function round({ queue, fresh, maxMiss }) {
     pass() { start = list.length; },
     // about how many questions are left, from how this learner has done so far: a miss brings two more, and new words come until enough of them are unknown
     left() {
-      trim(); const part = (t, p, w) => (t.bad + p * w) / (t.n + w), r = (rep.ok + 7) / (rep.n + 8), two = (1 / r + 1) / r, one = 1 + (1 - r) * two, pd = part(due, .2, 6), pn = part(neu, .5, 4); let f = 0, sum = 0;
+      trim(); const part = (t, p, w) => (t.bad + p * w) / (t.n + w), r = Math.max(.5, (rep.ok + 7) / (rep.n + 8)) /* a bad stretch must not send the number into the thousands */, two = (1 / r + 1) / r, one = 1 + (1 - r) * two, pd = part(due, .2, 6), pn = part(neu, .5, 4); let f = 0, sum = 0;
       for (const x of q) if (unseen(x)) f++; else sum += pend[x] === 0 ? two : pend[x] === 1 ? one : 1 + pd * two;
       return Math.max(q.length ? 1 : 0, Math.round(sum + Math.min(f, (maxMiss - neu.bad) / pn) * (1 + pn * two)));
     },

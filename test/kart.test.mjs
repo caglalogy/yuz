@@ -30,6 +30,9 @@ test('the number of questions left is close to what really comes', () => {
   const off = []; for (let s = 0; s < 120; s++) { let z = 0; const r = () => E.rnd(s * 997 + ++z), pk = .2 + .6 * r(), rc = .6 + .35 * r(); const p = play({ queue: ids(20 + s, 'q'), fresh: ids(54, 'f'), maxMiss: 18 }, (w, k) => r() < (k > 1 ? .85 : w[0] === 'f' ? pk : rc)); for (const x of p.stops) off.push((x.left - (p.R.n - x.n)) / Math.max(10, p.R.n - x.n)); }
   off.sort((a, b) => a - b); assert.ok(Math.abs(off[off.length >> 1]) < .08, 'middle ' + off[off.length >> 1]); assert.ok(off[Math.floor(off.length * .1)] > -.35 && off[Math.floor(off.length * .9)] < .35);
 });
+test('somebody who keeps missing the repeats still sees a sensible number', () => {
+  const R = round({ queue: ids(60, 'q'), fresh: ids(54, 'f'), maxMiss: 18 }); for (let i = 0; i < 400; i++) { R.next(); R.answer(false); assert.ok(R.left() <= 114 * 7, 'shows ' + R.left()); }
+});
 test('learned is said only on the step that makes a word learned', () => {
   const R = round({ queue: ['a', 'b', 'c'], fresh: ['d'], maxMiss: 5 }), s = {}; let w; const box = { a: 2, b: 1, c: 2 }; let first = true; while (w = R.next()) { const ok = !(w === 'c' && first); if (w === 'c') first = false; s[w] = R.answer(ok, { box: box[w] || 0, quick: false }).s; }
   assert.deepEqual(s, { a: 'ogrendi', b: 'tamam', c: 'duzeldi', d: 'tamam' });
