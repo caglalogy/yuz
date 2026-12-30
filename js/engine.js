@@ -46,7 +46,7 @@ const WEIGHT = { diag: 1, verify: 1, cold: 1, /* mixed, timed and unseen, the da
 export const newState = () => ({ added: {},
   profile: {}, skills: {}, sections: {}, items: {}, cards: {}, mocks: [], days: {}, lessons: {}, vocab: {}, plans: {}, why: {}, proof: { n: 0, hit: 0 },
   topics: {}, ders: {}, feed: { n: 0, right: 0, run: 0, best: 0, days: {}, seen: {}, words: {} }, match: {},
-  gun: {}, act: {}, closed: [], sets: { n: 0, list: [] }, run: null, soz: null,
+  gun: {}, act: {}, closed: [], sets: { n: 0, list: [] }, run: null, soz: null, tur: {},
   answered: 0, minutes: 0, times: {}, conf: { sure: 0, sureRight: 0, unsure: 0, unsureRight: 0, guess: 0, guessRight: 0 },
 });
 
@@ -112,6 +112,7 @@ export function applyEvent(st, e) {
     case 'match': { const m = st.match[d.m] ||= { plays: 0 }; m.plays++; if (!d.miss?.length && (!m.best || d.ms < m.best)) m.best = d.ms; for (const w of d.miss || []) shaky(st, w, false); break; }
     case 'gun': { const g = st.gun[d.day] ||= {}; if (d.kod) g.kod ||= e.ts; break; } // every part of the day is done; kod: the learner has filled in the bubble
     case 'set': st.run = null; st.sets.n++; if (d.clean) st.sets.list.push({ ts: e.ts, n: d.n, said: d.said, full: !!d.full, t: d.t }); break; // a finished set of questions
+    case 'tur': { const t = st.tur[d.day] ||= { n: 0, k: 0, b: {} }; t.n += d.n; t.k += d.k; if (d.b) { const b = t.b[d.b] ||= { n: 0, min: 0 }; b.n += d.n; b.min += d.min || 0; } break; } // a round of word cards: questions, finished words and, for a part of the plan, its share
     case 'soz': st.soz = { t: d.t, from: d.from, n: d.n }; break; // the prize the learner promised to themselves
     case 'block': { runEnds(st); const k = st.days[d.day] ||= {}; k[d.id] = { done: d.done, min: d.min || 0 }; st.minutes += d.min || 0; break; }
   }
@@ -190,6 +191,8 @@ export function gradeCard(c, g, ts, examDate) {
   if (n.due > last && ts < last - DAY * .5) n.due = last;
   return n;
 }
+// word questions answered on a day; undefined when a word part of that day was finished before rounds were counted
+export const wordDay = (st, day) => Object.entries(st.days[day] || {}).some(([id, b]) => /^(k1|k2|kal)(~|$)/.test(id) && b.done && b.min && !st.tur[day]?.b[id]) ? undefined : st.tur[day]?.n || 0;
 // where a word stands: "ogrendin" needs right answers on different days, because box 3 cannot be reached in one
 export const wordState = c => !c ? 'yeni' : c.known ? 'biliyordun' : c.box >= 3 ? 'ogrendin' : 'ogreniyor';
 

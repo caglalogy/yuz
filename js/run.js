@@ -3,6 +3,7 @@ import { $, esc, rich, lit, fill, gapify, hush, sentences, mmss, toast, ICON, sp
 import * as E from './engine.js';
 import { prefs } from './store.js';
 import * as T from './tags.js';
+import * as kart from './kart.js';
 const L = 'ABCDE', root = () => $('#run');
 let onKey = null, cleanup = null, closing = null;
 addEventListener('keydown', e => { if (onKey && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) onKey(e); });
@@ -136,38 +137,50 @@ export function exam({ id, items, passages, done, minutes = 180 }) {
 }
 
 // ---------- word cards: every review is a checked test, never "I think I knew it" ----------
-// queue: words due; fresh: unseen words in order; stop introducing once maxMiss of them turned out to be unknown
-export function cards({ queue, fresh, maxMiss, words, boxes, record, done }) {
-  const fr = new Set(fresh), pend = {}, all = Object.values(words); let q = [], n = 0, miss = 0, cur, step = 'ask', right, now;
-  { const f = [...fresh], d = [...queue]; let k = 0; while (d.length || f.length) { if (d.length) q.push(d.shift()); if ((++k % 2 === 0 || !d.length) && f.length) q.push(f.shift()); } }
-  let t0 = 0; open({ onClose: () => done(n, miss) });
+// which word comes next is decided in kart.js. early: words asked before their day, where a right answer proves little
+// end: called once, when the round is over or left, before the last page; it stores the round and says what that page may tell. done: the surface is gone
+export function cards({ queue, fresh, maxMiss, words, boxes, record, early = () => false, owe = () => 0, end, done }) {
+  const all = Object.values(words), R = kart.round({ queue, fresh, maxMiss }), noun = kart.NOUN[[...queue, ...fresh].every(w => words[w].g) ? 'kalip' : 'kelime']; let cur, step = 'ask', right, now, t0 = 0, sum, paged = false;
+  const settle = whole => sum ||= { n: R.n, k: R.list.length, whole, ...end({ n: R.n, k: R.list.length, whole }) };
+  open({ onClose: () => done({ ...settle(false), paged, noun: noun[0] }) });
+  $('#run header .p').outerHTML = '<div class="strip sira" id="sp" role="img"></div>';
+  const strip = hot => { const r = R.row; $('#sp').innerHTML = Array.from({ length: kart.ROW }, (_, i) => `<i class="${r[i] ? r[i].fixed ? 'r' : 'y' : ''}${hot && i === r.length - 1 ? ' now' : ''}"></i>`).join(''); $('#sp').setAttribute('aria-label', `Bu sırada ${r.length} / ${kart.ROW} ${noun[0]} tamam`); };
   // the last step to "öğrendin" is taken in a sentence the learner has never seen
   const fresh2 = w => !!w.ex2 && (boxes(w.w) || 0) >= 2;
-  const isGap = w => w.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(w.pos) || (boxes(w.w) || 0) >= 2 || pend[w.w] === 1); // a word added from a text has no wrong options of its own
+  const isGap = w => w.d && (/^(edatlı yapı|bağlaç|kelime eşi)$/.test(w.pos) || (boxes(w.w) || 0) >= 2 || R.pend(w.w) === 1); // a word added from a text has no wrong options of its own
   const others = (w, seed) => { const ok = all.filter(x => x.w !== w.w && !x.syn.some(y => w.syn.includes(y) || y === w.w) && !w.syn.includes(x.w) && !x.tr.split(/[,;] ?/).some(t => w.tr.includes(t))), same = ok.filter(x => x.pos === w.pos); return E.shuffle(same.length > 8 ? same : ok, seed).slice(0, 3); };
   const draw = () => {
-    if (miss >= maxMiss) q = q.filter(x => !fr.has(x) || boxes(x) !== undefined || pend[x] !== undefined);
-    cur = q.shift(); if (!cur) { closing = () => done(n, miss); return close(); }
-    step = 'ask'; setP(n / (n + q.length + 1)); $('#clock').textContent = q.length + 1;
-    const w = words[cur], g = isGap(w), sd = E.hash(cur) + n, F = now = around(w, fresh2(w)), [a, , c] = F;
+    if (R.stop()) return pause();
+    cur = R.next(); if (!cur) return finish(true);
+    step = 'ask'; strip(); $('#clock').textContent = 1 + R.left();
+    const w = words[cur], g = isGap(w), sd = E.hash(cur) + R.n, F = now = around(w, fresh2(w)), [a, , c] = F;
     const opts = E.shuffle(g ? [[w.form, 1], ...w.d.map(x => [x, 0])] : [[w.tr, 1], ...others(w, sd).map(x => [x.tr, 0])], sd); right = opts.findIndex(o => o[1]);
     $('#w').innerHTML = `<div class="word">${g ? `<p class="stem ex" lang="en" id="ex">${F[0]}<b>____</b>${F[2]}</p>${w.pos === 'kelime eşi' ? `<p class="soft small">${esc(w.tr)}</p>` : ''}` : `<p class="soft small">${esc(w.pos)}</p><p class="w" lang="en">${esc(w.w)}</p>${w.ex ? `<p class="ex" lang="en">${a}<b>${esc(w.form)}</b>${c}</p>` : ''}`}<div class="opts">${opts.map((o, k) => `<button class="opt" id="o${k}" data-k="${k}"><i>${L[k]}</i><span lang="${g ? 'en' : 'tr'}">${esc(o[0])}</span></button>`).join('')}</div><div id="bk" aria-live="polite"></div></div>`;
     t0 = Date.now(); $('#f').innerHTML = `<button class="alt" id="dk">Bilmiyorum</button>`; $('#dk').onclick = () => answer(-1);
     $('#w').querySelectorAll('.opt').forEach(b => b.onclick = () => answer(+b.dataset.k)); top();
   };
   const answer = k => {
-    if (step !== 'ask') return; step = 'back'; const w = words[cur], ok = k === right, isNew = boxes(cur) === undefined && pend[cur] === undefined;
+    if (step !== 'ask') return; step = 'back'; const w = words[cur], ok = k === right, other = fresh2(w), r = R.answer(ok, { quick: Date.now() - t0 < ($('#ex') ? 11e3 : 7e3), box: early(cur) ? 0 : boxes(cur) });
     $('#w').querySelectorAll('.opt').forEach((b, j) => { b.disabled = true; if (j === right) b.classList.add('right'); else if (j === k) b.classList.add('wrong'); else b.hidden = true; });
-    const [a, m, c] = now, crossed = ok && fresh2(w) && boxes(cur) === 2; if ($('#ex')) $('#ex').innerHTML = `${a}<b>${m}</b>${c}`;
-    $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${w.alt?.length ? `<p class="soft" style="margin-top:.2rem">Bunlarla da olur: <span lang="en">${esc(w.alt.join(', '))}</span></p>` : ''}${crossed ? '<p class="soft small" style="margin-top:.4rem">Örneğinden başka bir cümlede tanıdın. Bu kelimeyi öğrendin.</p>' : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
+    const [a, m, c] = now, say = { yanlis: 'Birazdan yeniden gelecek. İki kez doğru yapınca tamam olur.', yari: 'Bir kez daha doğru yaparsan tamam.', duzeldi: 'Önce yanılmıştın, sonra iki kez doğru yaptın. Tamam.', ogrendi: `${other ? 'Örneğinden başka bir cümlede tanıdın. ' : ''}Bu ${noun[1]} öğrendin.` }[r.s]; if ($('#ex')) $('#ex').innerHTML = `${a}<b>${m}</b>${c}`;
+    $('#bk').innerHTML = `<p class="tr"><span lang="en">${esc(w.w)}</span> = ${esc(w.tr)}</p><p lang="en" class="soft" style="margin-top:.4rem">${esc(w.syn.join(', '))}</p>${w.col ? `<p class="soft" lang="en" style="margin-top:.2rem">${esc(w.col)}</p>` : ''}${w.alt?.length ? `<p class="soft" style="margin-top:.2rem">Bunlarla da olur: <span lang="en">${esc(w.alt.join(', '))}</span></p>` : ''}${say ? `<p class="step">${say}</p>` : ''}${canSpeak ? `<button class="text" id="sy" aria-label="Dinle">${ICON.say}</button>` : ''}`;
     if ($('#sy')) $('#sy').onclick = e => { e.stopPropagation(); speak('«' + w.w + '»'); };
-    if (!ok) { if (isNew) miss++; if (pend[cur] === undefined) record(cur, 0); pend[cur] = 0; again(5); } // missed: two spaced right answers today, then tomorrow
-    else if (pend[cur] === 0) { pend[cur] = 1; again(12); }
-    else { delete pend[cur]; record(cur, !isNew ? 2 : Date.now() - t0 < ($('#ex') ? 11e3 : 7e3) ? E.KNEW : 3); } // recognised at once: already known; after a long look it may be luck, so it comes back sooner
-    n++; $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = draw; $('#nx').scrollIntoView({ block: 'nearest' });
+    if (r.g !== undefined) record(cur, r.g); strip(!/yanlis|yari/.test(r.s));
+    $('#f').innerHTML = `<button class="go" id="nx">Devam</button>`; $('#nx').onclick = draw; $('#nx').scrollIntoView({ block: 'nearest' });
   };
-  const again = d => q.splice(Math.min(q.length, d), 0, cur);
-  onKey = e => { const k = L.indexOf(e.key.toUpperCase()); if (step === 'ask') { if (k >= 0) $('#o' + k)?.click(); else if (e.key === ' ' || e.key === '0') { e.preventDefault(); answer(-1); } } else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); draw(); } };
+  const calm = f => { const at = performance.now(); return () => { if (performance.now() - at > 400) f(); }; }; // the second tap of a hurried "Devam" must not leave the round or skip the page
+  const pause = () => {
+    step = 'dur'; const row = R.row, left = R.left(); R.pass(); strip(); $('#clock').textContent = '';
+    $('#w').innerHTML = kart.stopView({ row, total: R.list.length, left, owe: Math.min(left, owe(R.n)), W: words, noun });
+    $('#f').innerHTML = `<button class="alt" id="br">Burada bırak</button><button class="go" id="nx">Devam</button>`; $('#br').onclick = calm(() => finish(false)); $('#nx').onclick = calm(draw); top();
+  };
+  const finish = whole => {
+    if (step === 'son') return; step = 'son'; const s = settle(whole); if (R.list.length < 5) return close(); // too short for a page of its own
+    paged = true; $('#sp').innerHTML = ''; $('#sp').removeAttribute('role'); $('#sp').removeAttribute('aria-label'); $('#clock').textContent = '';
+    $('#w').innerHTML = kart.endView({ list: R.list, n: R.n, day: s.day, early: !whole, owe: whole ? 0 : owe(R.n), back: s.back, W: words, noun });
+    $('#f').innerHTML = `<button class="go" id="nx">Bitir</button>`; $('#nx').onclick = calm(close); top();
+  };
+  onKey = e => { const k = L.indexOf(e.key.toUpperCase()); if (step === 'ask') { if (k >= 0) $('#o' + k)?.click(); else if (e.key === ' ' || e.key === '0') { e.preventDefault(); answer(-1); } } else if ((e.key === ' ' || e.key === 'Enter') && !e.target.closest?.('#br')) { e.preventDefault(); $('#nx')?.click(); } };
   draw();
 }
 

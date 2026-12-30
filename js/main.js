@@ -56,7 +56,20 @@ const hint = q => { const m = [C.tur.find(t => t.sec === q.sec), C.tur.find(t =>
 const often = (q, o) => { const g = tags.tally(events, C.byId).find(g => g.id === tags.groupOf(q).id), c = tags.codes(q, o)[0]; return { n: g.top.find(x => x[0] === c)?.[1] || 0, of: g.n, at: stop(g.by[c][1]) }; };
 const stop = at => { const [id, k] = at.split('-'), t = C.tur.find(t => t.id === id); return `${esc(t.title)}, ${k}. durak`; };
 const studyWords = l => { const t = Date.now(), ok = new Set(l.filter(w => !st.cards[w] || st.cards[w].due <= t)); // answering early proves little, so only a mistake counts then
-  run.cards({ queue: l.filter(w => st.cards[w]), fresh: l.filter(w => !st.cards[w]), maxMiss: 99, words: C.W, boxes: w => st.cards[w]?.box, record: (w, g) => { if (!g || ok.has(w)) rec('card', { w, g }); }, done: n => { render(); if (n) toast(`${n} kart sordum.`); } }); };
+  run.cards({ ...tour(), queue: l.filter(w => st.cards[w]), fresh: l.filter(w => !st.cards[w]), maxMiss: 99, early: w => !ok.has(w), record: (w, g) => { if (!g) ok.add(w); if (ok.has(w)) rec('card', { w, g }); } }); }; // once missed, its two right answers count like any other
+// what every round of cards shares. b: the part of today's plan it belongs to; need: how many questions make that part count as done, over all sittings of the day
+function tour(b, need = 0) {
+  const t0 = Date.now(), day = today(), id = b?.id, had = { n: 0, min: 0, ...(id && st.tur[day]?.b[id]) }; let kept; // a round that runs past midnight belongs to the day it began
+  return {
+    words: C.W, boxes: w => st.cards[w]?.box, record: (w, g) => rec('card', { w, g }), owe: n => id && !b.done ? Math.max(0, need - had.n - n) : 0,
+    end({ n, k, whole }) {
+      if (!n) return {}; const min = Math.round((Date.now() - t0) / 6e4), before = E.wordDay(st, day), done = id && (whole || had.n + n >= need);
+      kept = Promise.all([rec('tur', { day, n, k, min, ...(id && { b: id }) }), done && rec('block', { day, id, done: true, min: had.min + min })]);
+      return { day: before === undefined ? 0 : before + n, back: daysLeft() > 1 };
+    },
+    done({ n, k, paged, noun }) { Promise.resolve(kept).finally(render); if (n && !paged) toast(k ? `${n} soruda ${k} ${noun} tamam.` : `${n} soru çözdün.`); },
+  };
+}
 const zero = () => st.profile.path === 'sifir';
 // what to study next: topics waiting for their return test, then lessons already begun, then the order of the plan
 const nextTopics = () => { const due = E.dueTopics(st, Date.now()).filter(id => C.topics.some(t => t.id === id)), q = (zero() ? teachOrder(C) : needQueue(st, C)).filter(t => !st.topics[t.id] && !due.includes(t.id)); return [...due.map(id => C.topics.find(t => t.id === id)).filter(Boolean), ...q.filter(t => st.ders[t.id]), ...q.filter(t => !st.ders[t.id])].slice(0, 3); };
@@ -72,11 +85,11 @@ export const actions = {
   verify(b) { startItems(verifyQueue().slice(0, 24), { ctx: 'verify', feedback: false, after: b && blockDone(b.id) }); },
   cards(b) {
     const q = cardQueue(), due = q.due, last = daysLeft() <= 1, cap = b?.fresh || (b ? last ? 0 : Math.min(10, q.added.length) : 30), fresh = b && !b.fresh ? q.added : q.fresh; /* words the learner chose still come when nothing else new does */ if (!due.length && !(cap && fresh.length)) { toast('Şu an tekrar edilecek kelime yok.'); if (b?.id) blockDone(b.id)(0); return; }
-    const t = Date.now(), some = due.slice(0, 220); run.cards({ queue: some, fresh: cap ? fresh.slice(0, cap * 3) : [], maxMiss: cap || 0, words: C.W, boxes: w => st.cards[w]?.box, record: (w, g) => rec('card', { w, g }), done: (n, miss) => { if (b?.id && n >= Math.min(40, some.length + cap)) blockDone(b.id)(Math.round((Date.now() - t) / 6e4)); render(); if (n) toast(`${n} kart${miss ? `, ${miss} yeni kelime öğrenmeye başladın` : ''}.`); } });
+    const some = due.slice(0, 220); run.cards({ ...tour(b, 40), queue: some, fresh: cap ? fresh.slice(0, cap * 3) : [], maxMiss: cap || 0 });
   },
   patterns(b) {
-    const { due, fresh } = kalip.queue(C, st, Date.now()), cap = b?.fresh ?? 15, t = Date.now(); if (!due.length && !fresh.length) { toast('Bugün için kalıp kalmadı.'); if (b?.id) blockDone(b.id)(0); return; }
-    run.cards({ queue: due.slice(0, 60), fresh: fresh.slice(0, cap * 2), maxMiss: cap, words: C.W, boxes: w => st.cards[w]?.box, record: (w, g) => rec('card', { w, g }), done: (n, miss) => { if (b?.id && n >= Math.min(12, due.length + cap, due.length + fresh.length)) blockDone(b.id)(Math.round((Date.now() - t) / 6e4)); render(); if (n) toast(`${n} kart${miss ? `, ${miss} yeni kalıp öğrenmeye başladın` : ''}.`); } });
+    const { due, fresh } = kalip.queue(C, st, Date.now()), cap = b?.fresh ?? 15; if (!due.length && !fresh.length) { toast('Bugün için kalıp kalmadı.'); if (b?.id) blockDone(b.id)(0); return; }
+    run.cards({ ...tour(b, 12), queue: due.slice(0, 60), fresh: fresh.slice(0, cap * 2), maxMiss: cap });
   },
   drill(b) { const only = b.fair ? E.fair(st, C.topics) : undefined, its = E.pickItems(C.bank, st, { sec: b.sec, skill: b.skill, n: b.n || 15, seed: seedNow(), easy: !!b.easy, only, lift: E.lately(st, Date.now()) }); if (b.fair && !its.length && !C.bank.some(i => i.sec === 'gramer' && st.items[i.id] && only(i))) { toast('Önce bugünün dersini çalış; sorular o konudan gelecek.'); return; } const more = its.length ? its : E.pickItems(C.bank, st, { sec: b.sec, skill: b.skill, n: b.n || 15, seed: seedNow(), allowSeen: true, only }); const t = Date.now(); startItems(more, { after: f => { if (f && b.id) blockDone(b.id)(Math.round((Date.now() - t) / 6e4)); } }); },
   // three questions as long as those of the exam, for one lesson; answered ones are asked again only when nothing new is left
@@ -206,7 +219,7 @@ const screens = {
     if ($('#sf2')) $('#sf2').onsubmit = e => { e.preventDefault(); const t = $('#st').value.trim(); if (t) rec('soz', { t, from: V.from, n: V.next }).then(() => { toast('Sözün kaydedildi.'); render(); }); };
     $('#rf').onsubmit = async e => {
       e.preventDefault(); let l = null; try { l = JSON.parse($('#rt').value); } catch { }
-      const kinds = ['profile', 'ans', 'plan', 'vocab', 'card', 'mock', 'why', 'lesson', 'block', 'topic', 'ders', 'feed', 'match', 'add', 'gun', 'set', 'soz'];
+      const kinds = ['profile', 'ans', 'plan', 'vocab', 'card', 'mock', 'why', 'lesson', 'block', 'topic', 'ders', 'feed', 'match', 'add', 'gun', 'set', 'soz', 'tur'];
       if (!Array.isArray(l) || !l.length || !l.every(x => x && typeof x.id === 'string' && Number.isFinite(x.ts) && kinds.includes(x.kind) && x.data && typeof x.data === 'object')) return toast('Bu bir yedek değil. Metnin tamamını yapıştırdığından emin ol.');
       try { const n = events.length; await store.importEvents(l.map(({ id, ts, kind, data }) => ({ id, ts, kind, data }))); await reload(); render(); toast(`${events.length - n} kayıt eklendi.`); store.sync?.(); } catch { toast('Geri yüklenemedi. Depolama alanını kontrol et.'); }
     };
